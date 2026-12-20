@@ -301,7 +301,7 @@ def test_icons_file_covers_every_entity() -> None:
         }
     }
     assert set(ENTITY_ICONS["sensor"]) == {d.translation_key for d in SENSORS} | {
-        ElliRFIDCardSensor._attr_translation_key
+        "rfid_card"
     }
     assert set(ENTITY_ICONS["binary_sensor"]) == {
         d.translation_key for d in BINARY_SENSORS
