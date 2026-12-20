@@ -368,23 +368,6 @@ class ElliBaseEntity(CoordinatorEntity[ElliDataUpdateCoordinator]):
         sessions = self.coordinator.data.sessions
         return next((s for s in sessions if s.station_id == self._station_id), None)
 
-    def _has_active_session(self) -> bool:
-        """Return True if the station has an active session."""
-        session = self._get_latest_session()
-        return bool(session and session.lifecycle_state == "active")
-
-    def _is_charging(self) -> bool:
-        """Return True if the station is actively charging."""
-        session = self._get_latest_session()
-        if not session:
-            return False
-        if session.charging_state and "charging" in session.charging_state.lower():
-            return True
-        return bool(
-            session.momentary_charging_speed_watts
-            and session.momentary_charging_speed_watts > 0
-        )
-
     @override
     @property
     def available(self) -> bool:

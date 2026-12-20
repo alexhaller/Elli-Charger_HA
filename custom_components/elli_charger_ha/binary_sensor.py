@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import override
+
+from elli_client.models import ChargingSession
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
+    BinarySensorEntityDescription,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -12,6 +18,51 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import ElliBaseEntity, ElliConfigEntry, ElliDataUpdateCoordinator
 
 PARALLEL_UPDATES = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class ElliBinarySensorEntityDescription(BinarySensorEntityDescription):
+    """Describe a binary sensor of one wallbox.
+
+    value_fn receives the station's latest session, or None without one.
+    """
+
+    value_fn: Callable[[ChargingSession | None], bool]
+
+
+def _is_charging(session: ChargingSession | None) -> bool:
+    """Return True if the station is actively charging."""
+    if not session:
+        return False
+    if session.charging_state and "charging" in session.charging_state.lower():
+        return True
+    return bool(
+        session.momentary_charging_speed_watts
+        and session.momentary_charging_speed_watts > 0
+    )
+
+
+def _has_active_session(session: ChargingSession | None) -> bool:
+    """Return True if a car is connected: charging, or idle in an active session."""
+    return bool(session and session.lifecycle_state == "active")
+
+
+BINARY_SENSORS: tuple[ElliBinarySensorEntityDescription, ...] = (
+    ElliBinarySensorEntityDescription(
+        key="charging",
+        name="Charging",
+        icon="mdi:ev-station",
+        device_class=BinarySensorDeviceClass.BATTERY_CHARGING,
+        value_fn=_is_charging,
+    ),
+    ElliBinarySensorEntityDescription(
+        key="connected",
+        name="Connected",
+        icon="mdi:ev-plug-type2",
+        device_class=BinarySensorDeviceClass.PLUG,
+        value_fn=_has_active_session,
+    ),
+)
 
 
 async def async_setup_entry(
@@ -22,49 +73,31 @@ async def async_setup_entry(
     """Set up Elli Charger binary sensors based on a config entry."""
     coordinator = entry.runtime_data
 
-    entities: list[BinarySensorEntity] = []
-
-    for station in coordinator.data.stations:
-        station_id = station.id
-        entities.append(ElliChargingBinarySensor(coordinator, station_id))
-        entities.append(ElliConnectedBinarySensor(coordinator, station_id))
-
-    async_add_entities(entities)
+    async_add_entities(
+        ElliBinarySensor(coordinator, station.id, description)
+        for station in coordinator.data.stations
+        for description in BINARY_SENSORS
+    )
 
 
-class ElliBaseBinarySensor(ElliBaseEntity, BinarySensorEntity):
-    """Base class for Elli Charger binary sensors."""
+class ElliBinarySensor(ElliBaseEntity, BinarySensorEntity):
+    """A binary sensor of one wallbox, defined by its entity description."""
 
+    entity_description: ElliBinarySensorEntityDescription
 
-class ElliChargingBinarySensor(ElliBaseBinarySensor):
-    """Binary sensor that is on when the wallbox is actively charging."""
-
-    _attr_device_class = BinarySensorDeviceClass.BATTERY_CHARGING
-    _attr_icon = "mdi:ev-station"
-    _attr_name = "Charging"
-
-    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
+    def __init__(
+        self,
+        coordinator: ElliDataUpdateCoordinator,
+        station_id: str,
+        description: ElliBinarySensorEntityDescription,
+    ) -> None:
+        """Initialize the binary sensor."""
         super().__init__(coordinator, station_id)
-        self._attr_unique_id = f"{station_id}_charging"
+        self.entity_description = description
+        self._attr_unique_id = f"{station_id}_{description.key}"
 
+    @override
     @property
     def is_on(self) -> bool:
-        """Return True when the wallbox is actively charging."""
-        return self._is_charging()
-
-
-class ElliConnectedBinarySensor(ElliBaseBinarySensor):
-    """Binary sensor that is on when a car is connected to the wallbox."""
-
-    _attr_device_class = BinarySensorDeviceClass.PLUG
-    _attr_icon = "mdi:ev-plug-type2"
-    _attr_name = "Connected"
-
-    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
-        super().__init__(coordinator, station_id)
-        self._attr_unique_id = f"{station_id}_connected"
-
-    @property
-    def is_on(self) -> bool:
-        """Return True when a car is connected (charging or idle with active session)."""
-        return self._has_active_session()
+        """Return the state of the binary sensor."""
+        return self.entity_description.value_fn(self._get_latest_session())

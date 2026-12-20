@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, override
 
-from elli_client.models import RFIDCard
+from elli_client.models import ChargingSession, RFIDCard, Station
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
+    SensorEntityDescription,
     SensorStateClass,
 )
 from homeassistant.const import UnitOfEnergy, UnitOfPower
@@ -16,12 +19,191 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import ElliBaseEntity, ElliConfigEntry, ElliDataUpdateCoordinator
 from .const import DOMAIN
 
 PARALLEL_UPDATES = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class ElliSensorEntityDescription(SensorEntityDescription):
+    """Describe a sensor of one wallbox.
+
+    value_fn receives the station and its latest session; either is None when
+    the API no longer reports it. attrs_fn is set only for sensors that carry
+    extra state attributes.
+    """
+
+    value_fn: Callable[[Station | None, ChargingSession | None], StateType | datetime]
+    attrs_fn: Callable[[ChargingSession | None], dict[str, Any]] | None = None
+
+
+def _last_session_state(
+    station: Station | None, session: ChargingSession | None
+) -> str:
+    """Return the charging state of the latest session."""
+    if not session:
+        return "idle"
+    if session.charging_state:
+        return session.charging_state
+    if session.lifecycle_state:
+        return session.lifecycle_state
+    return "unknown"
+
+
+def _last_session_attributes(session: ChargingSession | None) -> dict[str, Any]:
+    """Return the details of the latest session."""
+    if not session:
+        return {}
+
+    attrs: dict[str, Any] = {
+        "session_id": session.id,
+        "station_id": session.station_id,
+    }
+
+    if session.energy_consumption_wh is not None:
+        attrs["session_energy"] = round(session.energy_consumption_wh / 1000, 2)
+    if session.momentary_charging_speed_watts is not None:
+        attrs["session_power"] = round(session.momentary_charging_speed_watts / 1000, 3)
+
+    if session.lifecycle_state:
+        attrs["lifecycle_state"] = session.lifecycle_state
+    if session.charging_state:
+        attrs["charging_state"] = session.charging_state
+
+    if session.authentication_method:
+        attrs["authentication_method"] = session.authentication_method
+    if session.rfid_card_id:
+        attrs["rfid_card_id"] = session.rfid_card_id
+    if session.rfid_card_serial_number:
+        attrs["rfid_card"] = session.rfid_card_serial_number
+    if session.connector_id:
+        attrs["connector_id"] = session.connector_id
+
+    if session.start_date_time:
+        attrs["start_time"] = session.start_date_time
+    if session.end_date_time:
+        attrs["end_time"] = session.end_date_time
+    if session.last_updated:
+        attrs["last_updated"] = session.last_updated
+
+    return attrs
+
+
+def _session_energy(station: Station | None, session: ChargingSession | None) -> float:
+    """Return the energy of the latest session in kWh."""
+    if session and session.energy_consumption_wh is not None:
+        return round(session.energy_consumption_wh / 1000, 2)
+    return 0
+
+
+def _session_power(station: Station | None, session: ChargingSession | None) -> float:
+    """Return the charging power of the latest session in kW."""
+    if session and session.momentary_charging_speed_watts is not None:
+        return round(session.momentary_charging_speed_watts / 1000, 3)
+    return 0
+
+
+def _session_start(
+    station: Station | None, session: ChargingSession | None
+) -> datetime | None:
+    """Return the session start time as a timezone-aware datetime."""
+    if not session or not session.start_date_time:
+        return None
+    try:
+        return datetime.fromisoformat(session.start_date_time)
+    except (ValueError, AttributeError):
+        return None
+
+
+def _firmware_version(
+    station: Station | None, session: ChargingSession | None
+) -> str | None:
+    """Return the firmware version string."""
+    return station.firmware_version if station else None
+
+
+def _serial_number(
+    station: Station | None, session: ChargingSession | None
+) -> str | None:
+    """Return the hardware serial number."""
+    return str(station.serial_number) if station else None
+
+
+def _session_rfid(
+    station: Station | None, session: ChargingSession | None
+) -> str | None:
+    """Return the RFID card serial number of the latest session."""
+    if not session:
+        return None
+    return session.rfid_card_serial_number or None
+
+
+def _session_rfid_attributes(session: ChargingSession | None) -> dict[str, Any]:
+    """Return the RFID card ID of the latest session."""
+    if not session or not session.rfid_card_id:
+        return {}
+    return {"rfid_card_id": session.rfid_card_id}
+
+
+SENSORS: tuple[ElliSensorEntityDescription, ...] = (
+    ElliSensorEntityDescription(
+        key="last_session",
+        name="Last Session",
+        icon="mdi:ev-plug-type2",
+        value_fn=_last_session_state,
+        attrs_fn=_last_session_attributes,
+    ),
+    ElliSensorEntityDescription(
+        key="session_energy",
+        name="Session Energy",
+        icon="mdi:battery-charging",
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        value_fn=_session_energy,
+    ),
+    ElliSensorEntityDescription(
+        key="session_power",
+        name="Session Power",
+        icon="mdi:lightning-bolt",
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        value_fn=_session_power,
+    ),
+    ElliSensorEntityDescription(
+        key="session_start",
+        name="Session Start",
+        icon="mdi:clock-start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_session_start,
+    ),
+    ElliSensorEntityDescription(
+        key="firmware",
+        name="Firmware",
+        icon="mdi:chip",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=_firmware_version,
+    ),
+    ElliSensorEntityDescription(
+        key="serial_number",
+        name="Serial Number",
+        icon="mdi:identifier",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=_serial_number,
+    ),
+    ElliSensorEntityDescription(
+        key="session_rfid",
+        name="Session RFID Card",
+        icon="mdi:card-account-details",
+        value_fn=_session_rfid,
+        attrs_fn=_session_rfid_attributes,
+    ),
+)
 
 
 async def async_setup_entry(
@@ -32,221 +214,49 @@ async def async_setup_entry(
     """Set up Elli Charger sensors based on a config entry."""
     coordinator = entry.runtime_data
 
-    entities: list[SensorEntity] = []
-
-    for station in coordinator.data.stations:
-        station_id = station.id
-        entities.append(ElliLastSessionSensor(coordinator, station_id))
-        entities.append(ElliSessionEnergySensor(coordinator, station_id))
-        entities.append(ElliSessionPowerSensor(coordinator, station_id))
-        entities.append(ElliSessionStartSensor(coordinator, station_id))
-        entities.append(ElliFirmwareSensor(coordinator, station_id))
-        entities.append(ElliSerialNumberSensor(coordinator, station_id))
-        entities.append(ElliSessionRfidSensor(coordinator, station_id))
-
-    for card in coordinator.data.rfid_cards:
-        entities.append(ElliRFIDCardSensor(coordinator, card.id))
+    entities: list[SensorEntity] = [
+        ElliSensor(coordinator, station.id, description)
+        for station in coordinator.data.stations
+        for description in SENSORS
+    ]
+    entities.extend(
+        ElliRFIDCardSensor(coordinator, card.id) for card in coordinator.data.rfid_cards
+    )
 
     async_add_entities(entities)
 
 
-class ElliBaseSensor(ElliBaseEntity, SensorEntity):
-    """Base class for Elli Charger sensors."""
+class ElliSensor(ElliBaseEntity, SensorEntity):
+    """A sensor of one wallbox, defined by its entity description."""
 
+    entity_description: ElliSensorEntityDescription
 
-class ElliLastSessionSensor(ElliBaseSensor):
-    """Representation of an Elli last/current session sensor."""
-
-    _attr_icon = "mdi:ev-plug-type2"
-    _attr_name = "Last Session"
-
-    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
+    def __init__(
+        self,
+        coordinator: ElliDataUpdateCoordinator,
+        station_id: str,
+        description: ElliSensorEntityDescription,
+    ) -> None:
+        """Initialize the sensor."""
         super().__init__(coordinator, station_id)
-        self._attr_unique_id = f"{station_id}_last_session"
+        self.entity_description = description
+        self._attr_unique_id = f"{station_id}_{description.key}"
 
+    @override
     @property
-    def native_value(self) -> str | None:
-        """Return the state of the sensor (charging state)."""
-        session = self._get_latest_session()
-        if not session:
-            return "idle"
-        if session.charging_state:
-            return session.charging_state
-        if session.lifecycle_state:
-            return session.lifecycle_state
-        return "unknown"
+    def native_value(self) -> StateType | datetime:
+        """Return the state of the sensor."""
+        return self.entity_description.value_fn(
+            self._get_station(), self._get_latest_session()
+        )
 
+    @override
     @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """Return additional attributes."""
-        session = self._get_latest_session()
-        if not session:
-            return {}
-
-        attrs: dict[str, Any] = {
-            "session_id": session.id,
-            "station_id": session.station_id,
-        }
-
-        if session.energy_consumption_wh is not None:
-            attrs["session_energy"] = round(session.energy_consumption_wh / 1000, 2)
-        if session.momentary_charging_speed_watts is not None:
-            attrs["session_power"] = round(
-                session.momentary_charging_speed_watts / 1000, 3
-            )
-
-        if session.lifecycle_state:
-            attrs["lifecycle_state"] = session.lifecycle_state
-        if session.charging_state:
-            attrs["charging_state"] = session.charging_state
-
-        if session.authentication_method:
-            attrs["authentication_method"] = session.authentication_method
-        if session.rfid_card_id:
-            attrs["rfid_card_id"] = session.rfid_card_id
-        if session.rfid_card_serial_number:
-            attrs["rfid_card"] = session.rfid_card_serial_number
-        if session.connector_id:
-            attrs["connector_id"] = session.connector_id
-
-        if session.start_date_time:
-            attrs["start_time"] = session.start_date_time
-        if session.end_date_time:
-            attrs["end_time"] = session.end_date_time
-        if session.last_updated:
-            attrs["last_updated"] = session.last_updated
-
-        return attrs
-
-
-class ElliSessionEnergySensor(ElliBaseSensor):
-    """Representation of an Elli session energy sensor."""
-
-    _attr_device_class = SensorDeviceClass.ENERGY
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
-    _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
-    _attr_icon = "mdi:battery-charging"
-    _attr_name = "Session Energy"
-
-    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
-        super().__init__(coordinator, station_id)
-        self._attr_unique_id = f"{station_id}_session_energy"
-
-    @property
-    def native_value(self) -> float:
-        """Return the state of the sensor (energy in kWh)."""
-        session = self._get_latest_session()
-        if session and session.energy_consumption_wh is not None:
-            return round(session.energy_consumption_wh / 1000, 2)
-        return 0
-
-
-class ElliSessionPowerSensor(ElliBaseSensor):
-    """Representation of an Elli session power sensor."""
-
-    _attr_device_class = SensorDeviceClass.POWER
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_native_unit_of_measurement = UnitOfPower.KILO_WATT
-    _attr_icon = "mdi:lightning-bolt"
-    _attr_name = "Session Power"
-
-    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
-        super().__init__(coordinator, station_id)
-        self._attr_unique_id = f"{station_id}_session_power"
-
-    @property
-    def native_value(self) -> float:
-        """Return the current charging power in Watts."""
-        session = self._get_latest_session()
-        if session and session.momentary_charging_speed_watts is not None:
-            return round(session.momentary_charging_speed_watts / 1000, 3)
-        return 0
-
-
-class ElliSessionStartSensor(ElliBaseSensor):
-    """Sensor exposing the session start time as a proper timestamp."""
-
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _attr_icon = "mdi:clock-start"
-    _attr_name = "Session Start"
-
-    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
-        super().__init__(coordinator, station_id)
-        self._attr_unique_id = f"{station_id}_session_start"
-
-    @property
-    def native_value(self) -> datetime | None:
-        """Return the session start time as a timezone-aware datetime."""
-        session = self._get_latest_session()
-        if not session or not session.start_date_time:
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return additional attributes, for the sensors that have any."""
+        if (attrs_fn := self.entity_description.attrs_fn) is None:
             return None
-        try:
-            return datetime.fromisoformat(session.start_date_time)
-        except (ValueError, AttributeError):
-            return None
-
-
-class ElliFirmwareSensor(ElliBaseSensor):
-    """Diagnostic sensor exposing the wallbox firmware version."""
-
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:chip"
-    _attr_name = "Firmware"
-
-    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
-        super().__init__(coordinator, station_id)
-        self._attr_unique_id = f"{station_id}_firmware"
-
-    @property
-    def native_value(self) -> str | None:
-        """Return the firmware version string."""
-        station = self._get_station()
-        return station.firmware_version if station else None
-
-
-class ElliSerialNumberSensor(ElliBaseSensor):
-    """Diagnostic sensor exposing the wallbox serial number."""
-
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:identifier"
-    _attr_name = "Serial Number"
-
-    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
-        super().__init__(coordinator, station_id)
-        self._attr_unique_id = f"{station_id}_serial_number"
-
-    @property
-    def native_value(self) -> str | None:
-        """Return the hardware serial number."""
-        station = self._get_station()
-        return str(station.serial_number) if station else None
-
-
-class ElliSessionRfidSensor(ElliBaseSensor):
-    """Sensor showing the RFID card serial number used in the current session."""
-
-    _attr_icon = "mdi:card-account-details"
-    _attr_name = "Session RFID Card"
-
-    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
-        super().__init__(coordinator, station_id)
-        self._attr_unique_id = f"{station_id}_session_rfid"
-
-    @property
-    def native_value(self) -> str | None:
-        """Return the RFID card serial number of the current session."""
-        session = self._get_latest_session()
-        if not session:
-            return None
-        return session.rfid_card_serial_number or None
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the RFID card ID as an attribute."""
-        session = self._get_latest_session()
-        if not session or not session.rfid_card_id:
-            return {}
-        return {"rfid_card_id": session.rfid_card_id}
+        return attrs_fn(self._get_latest_session())
 
 
 class ElliRFIDCardSensor(CoordinatorEntity[ElliDataUpdateCoordinator], SensorEntity):
