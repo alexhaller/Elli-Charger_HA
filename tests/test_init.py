@@ -11,6 +11,7 @@ from elli_client import ReauthenticationRequired
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import STATE_ON
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -170,18 +171,47 @@ async def test_only_auth_errors_renew_the_token(
     assert coordinator.last_update_success is (refreshes == 2)
 
 
-async def test_interval_change_reloads(
+async def test_options_flow_reloads_with_the_new_interval(
     hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
 ) -> None:
     await _setup(hass, config_entry)
+    old_coordinator = config_entry.runtime_data
+    assert old_coordinator.update_interval == timedelta(minutes=5)
 
-    hass.config_entries.async_update_entry(
-        config_entry, options={CONF_SCAN_INTERVAL: 15}
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SCAN_INTERVAL: 15}
     )
     await hass.async_block_till_done()
 
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert config_entry.state is ConfigEntryState.LOADED
     coordinator = config_entry.runtime_data
+    assert coordinator is not old_coordinator
     assert coordinator.update_interval == timedelta(minutes=15)
+    client.close.assert_called_once()
+
+
+async def test_options_flow_without_a_change_does_not_reload(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        data={CONF_REFRESH_TOKEN: REFRESH_TOKEN},
+        options={CONF_SCAN_INTERVAL: 15},
+    )
+    await _setup(hass, entry)
+    coordinator = entry.runtime_data
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_SCAN_INTERVAL: 15}
+    )
+    await hass.async_block_till_done()
+
+    assert entry.runtime_data is coordinator
+    client.close.assert_not_called()
 
 
 async def test_service_writes_the_pdf(

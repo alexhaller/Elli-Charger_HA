@@ -105,7 +105,7 @@ async def test_reauth_stores_the_new_refresh_token(
 
 
 async def test_options_flow_bounds_the_interval(
-    hass: HomeAssistant, config_entry: MockConfigEntry
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
 ) -> None:
     config_entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
@@ -118,5 +118,6 @@ async def test_options_flow_bounds_the_interval(
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_SCAN_INTERVAL: 10}
     )
+    await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.options == {CONF_SCAN_INTERVAL: 10}

@@ -64,7 +64,7 @@ class ElliConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         config_entry: config_entries.ConfigEntry,
     ) -> ElliOptionsFlowHandler:
         """Return the options flow handler."""
-        return ElliOptionsFlowHandler(config_entry)
+        return ElliOptionsFlowHandler()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -186,12 +186,8 @@ class InvalidCallback(HomeAssistantError):
     """Error to indicate the pasted callback URL is not usable."""
 
 
-class ElliOptionsFlowHandler(config_entries.OptionsFlow):
-    """Handle Elli Charger options."""
-
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        """Initialize options flow."""
-        self._config_entry = config_entry
+class ElliOptionsFlowHandler(config_entries.OptionsFlowWithReload):
+    """Handle Elli Charger options; changed options reload the entry."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -200,7 +196,7 @@ class ElliOptionsFlowHandler(config_entries.OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
-        current_interval = self._config_entry.options.get(
+        current_interval = self.config_entry.options.get(
             CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
         )
 
