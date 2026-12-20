@@ -237,7 +237,7 @@ class ElliDataUpdateCoordinator(DataUpdateCoordinator[ElliData]):
         )
         self.client = client
         self._entry = entry
-        self._firmware_warned = False
+        self._unavailable: set[str] = set()
 
     async def async_authenticate(self) -> None:
         """Exchange the stored refresh token for a usable access token."""
@@ -329,13 +329,43 @@ class ElliDataUpdateCoordinator(DataUpdateCoordinator[ElliData]):
         _LOGGER.debug("Stations as parsed from the API: %s", stations)
         await self._merge_firmware_info(stations)
 
-        try:
-            rfid_cards = await self._timed("get_rfid_cards", self.client.get_rfid_cards)
-        except Exception as err:  # noqa: BLE001 - RFID cards are optional data
-            _LOGGER.warning("Could not fetch RFID cards: %s", err)
-            rfid_cards = []
+        rfid_cards = await self._fetch_optional(
+            "RFID cards", "get_rfid_cards", self.client.get_rfid_cards
+        )
+        if rfid_cards is None:
+            # Keep the cards of the last successful poll, so that their
+            # entities stay available through an outage of this endpoint.
+            rfid_cards = self.data.rfid_cards if self.data is not None else []
 
         return ElliData(sessions=sessions, stations=stations, rfid_cards=rfid_cards)
+
+    async def _fetch_optional[T](
+        self, what: str, label: str, func: Callable[[], T]
+    ) -> T | None:
+        """Fetch data the integration can do without; None when that fails.
+
+        Warns once per outage instead of on every poll, which at the default
+        five-minute interval would fill the log, and reports the recovery.
+        """
+        try:
+            result: T = await self._timed(label, func)
+        except Exception as err:  # noqa: BLE001 - optional data
+            if what not in self._unavailable:
+                self._unavailable.add(what)
+                _LOGGER.warning(
+                    "Could not fetch %s, continuing without (further failures "
+                    "are logged at debug until it recovers): %s",
+                    what,
+                    err,
+                )
+            else:
+                _LOGGER.debug("Still could not fetch %s: %s", what, err)
+            return None
+
+        if what in self._unavailable:
+            self._unavailable.discard(what)
+            _LOGGER.info("Fetching %s works again", what)
+        return result
 
     async def _merge_firmware_info(self, stations: list[Station]) -> None:
         """Fetch firmware info and merge it into the station list.
@@ -345,28 +375,11 @@ class ElliDataUpdateCoordinator(DataUpdateCoordinator[ElliData]):
         been observed answering 500 FETCH_FIRMWARE_FAILURE for days at a time,
         so a failure here must never cost more than that extra detail.
         """
-        try:
-            firmware_stations = await self._timed(
-                "get_firmware_info", self.client.get_firmware_info
-            )
-        except Exception as fw_err:  # noqa: BLE001 - firmware info is optional data
-            # Warn once per outage instead of on every poll, which at the
-            # default five-minute interval would fill the log.
-            if not self._firmware_warned:
-                self._firmware_warned = True
-                _LOGGER.warning(
-                    "Could not fetch firmware info, continuing without the "
-                    "detailed firmware data (further failures logged at debug "
-                    "until it recovers): %s",
-                    fw_err,
-                )
-            else:
-                _LOGGER.debug("Firmware info still unavailable: %s", fw_err)
+        firmware_stations = await self._fetch_optional(
+            "firmware info", "get_firmware_info", self.client.get_firmware_info
+        )
+        if firmware_stations is None:
             return
-
-        if self._firmware_warned:
-            self._firmware_warned = False
-            _LOGGER.info("Firmware info is available again")
 
         _LOGGER.debug("Firmware endpoint returned: %s", firmware_stations)
         firmware_map = {

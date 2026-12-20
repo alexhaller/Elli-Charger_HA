@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -252,6 +253,48 @@ async def test_optional_endpoints_may_fail(
     assert (
         registry.async_get_entity_id("sensor", DOMAIN, f"{CARD_ID}_rfid_card") is None
     )
+
+
+async def test_optional_endpoint_outage_keeps_cards_and_warns_once(
+    hass: HomeAssistant,
+    client: MagicMock,
+    config_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An outage keeps the known RFID cards and is warned about once."""
+    caplog.set_level(logging.DEBUG, logger="custom_components.elli_charger_ha")
+    await _setup(hass, config_entry)
+    coordinator = config_entry.runtime_data
+    cards = client.get_rfid_cards.return_value
+    firmware = client.get_firmware_info.return_value
+
+    def records(level: int, text: str) -> int:
+        return sum(
+            record.levelno == level and text in record.getMessage()
+            for record in caplog.records
+        )
+
+    client.get_rfid_cards.side_effect = ValueError("503")
+    client.get_firmware_info.side_effect = ValueError("500 FETCH_FIRMWARE_FAILURE")
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert coordinator.last_update_success
+    assert _state(hass, "sensor", f"{CARD_ID}_rfid_card") == "active"
+    assert records(logging.WARNING, "Could not fetch RFID cards") == 1
+    assert records(logging.WARNING, "Could not fetch firmware info") == 1
+    assert records(logging.DEBUG, "Still could not fetch RFID cards") == 1
+    assert records(logging.DEBUG, "Still could not fetch firmware info") == 1
+
+    client.get_rfid_cards.side_effect = None
+    client.get_rfid_cards.return_value = cards
+    client.get_firmware_info.side_effect = None
+    client.get_firmware_info.return_value = firmware
+    await coordinator.async_refresh()
+
+    assert records(logging.INFO, "Fetching RFID cards works again") == 1
+    assert records(logging.INFO, "Fetching firmware info works again") == 1
 
 
 async def test_v1_entry_is_migrated_and_starts_reauth(
