@@ -394,6 +394,32 @@ async def test_service_writes_the_pdf(
     )
 
 
+async def test_service_defaults_to_the_configuration_directory(
+    hass: HomeAssistant,
+    client: MagicMock,
+    config_entry: MockConfigEntry,
+    tmp_path: Path,
+) -> None:
+    """Without output_path the PDF goes into the real configuration directory."""
+    client.get_charging_records_pdf.return_value = b"%PDF-1.7"
+    await _setup(hass, config_entry)
+    hass.config.config_dir = str(tmp_path)
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE,
+        {
+            "station_id": STATION_ID,
+            "rfid_card_id": CARD_ID,
+            "created_at_after": "2026-10-01",
+            "created_at_before": "2026-11-01",
+        },
+        blocking=True,
+    )
+
+    assert (tmp_path / "charging_records.pdf").read_bytes() == b"%PDF-1.7"
+
+
 async def test_unload_closes_the_client(
     hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
 ) -> None:

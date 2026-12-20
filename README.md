@@ -102,7 +102,7 @@ Downloads a PDF of charging records for a specific wallbox and saves it to the H
 | `created_at_after` | Yes | — | Start date (ISO 8601, e.g. `2024-01-01`) |
 | `created_at_before` | Yes | — | End date (ISO 8601, e.g. `2024-12-31`) |
 | `pdf_timezone` | No | `Europe/Berlin` | Timezone for timestamps in the PDF |
-| `output_path` | No | `/config/charging_records.pdf` | Path on the HA host to write the PDF |
+| `output_path` | No | `charging_records.pdf` in the configuration directory | Path on the HA host to write the PDF |
 
 ## Support
 

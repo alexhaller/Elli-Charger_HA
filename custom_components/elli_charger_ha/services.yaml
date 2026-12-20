@@ -40,9 +40,8 @@ download_charging_records:
         text:
     output_path:
       name: Output Path
-      description: Full path of the PDF to write. It must end in .pdf and lie in the configuration directory or a directory listed in allowlist_external_dirs.
+      description: Full path of the PDF to write. It must end in .pdf and lie in the configuration directory or a directory listed in allowlist_external_dirs. Defaults to charging_records.pdf in the configuration directory.
       required: false
-      default: "/config/charging_records.pdf"
       example: "/config/charging_records.pdf"
       selector:
         text:

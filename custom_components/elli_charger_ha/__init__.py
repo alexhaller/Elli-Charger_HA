@@ -66,7 +66,7 @@ class ElliData:
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 SERVICE_DOWNLOAD_CHARGING_RECORDS = "download_charging_records"
-_DEFAULT_PDF_PATH = "/config/charging_records.pdf"
+_DEFAULT_PDF_NAME = "charging_records.pdf"
 _DOWNLOAD_SCHEMA = probatio.Schema(
     {
         probatio.Required("station_id"): str,
@@ -74,7 +74,7 @@ _DOWNLOAD_SCHEMA = probatio.Schema(
         probatio.Required("created_at_after"): str,
         probatio.Required("created_at_before"): str,
         probatio.Optional("pdf_timezone", default="Europe/Berlin"): str,
-        probatio.Optional("output_path", default=_DEFAULT_PDF_PATH): str,
+        probatio.Optional("output_path"): str,
     }
 )
 
@@ -122,7 +122,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if not entries:
             raise ServiceValidationError("No Elli account is set up")
-        output_path = _checked_pdf_path(hass, call.data["output_path"])
+        # Resolving and checking the path touches the file system
+        output_path = await hass.async_add_executor_job(
+            _checked_pdf_path,
+            hass,
+            call.data.get("output_path") or hass.config.path(_DEFAULT_PDF_NAME),
+        )
         coordinator = entries[0].runtime_data
         pdf_bytes: bytes = await hass.async_add_executor_job(
             coordinator.client.get_charging_records_pdf,
