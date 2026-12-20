@@ -28,6 +28,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.elli_charger_ha.binary_sensor import (
     BINARY_SENSORS,
     ElliBinarySensorEntityDescription,
+    _has_active_session,
 )
 from custom_components.elli_charger_ha.const import (
     CONF_REFRESH_TOKEN,
@@ -374,6 +375,25 @@ async def test_latest_session_is_chosen_by_start_time(
     assert state.state == "charging"
     assert state.attributes["session_id"] == "newest"
     assert _state(hass, "binary_sensor", f"{STATION_ID}_connected") == STATE_ON
+
+
+@pytest.mark.parametrize(
+    ("lifecycle_state", "connected"),
+    [
+        ("active", True),
+        ("ACTIVE", True),
+        ("Active", True),
+        ("completed", False),
+        ("COMPLETED", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_connected_ignores_the_case_of_the_lifecycle_state(
+    lifecycle_state: str | None, connected: bool
+) -> None:
+    assert _has_active_session(session(lifecycle_state=lifecycle_state)) is connected
+    assert _has_active_session(None) is False
 
 
 def test_last_session_without_a_state_has_no_value() -> None:

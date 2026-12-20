@@ -43,8 +43,16 @@ def _is_charging(session: ChargingSession | None) -> bool:
 
 
 def _has_active_session(session: ChargingSession | None) -> bool:
-    """Return True if a car is connected: charging, or idle in an active session."""
-    return bool(session and session.lifecycle_state == "active")
+    """Return True if a car is connected: charging, or idle in an active session.
+
+    The client passes the state on as the API sent it and the API documentation
+    spells it in upper case, so the case is not relied on.
+    """
+    return bool(
+        session
+        and session.lifecycle_state
+        and session.lifecycle_state.lower() == "active"
+    )
 
 
 BINARY_SENSORS: tuple[ElliBinarySensorEntityDescription, ...] = (
