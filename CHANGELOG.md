@@ -1,3 +1,38 @@
+## [3.1.0](https://github.com/alexhaller/Elli-Charger_HA/compare/v3.0.3...v3.1.0) (2026-12-20)
+
+### Features
+
+* add entities for stations and RFID cards that appear after setup ([d32b36c](https://github.com/alexhaller/Elli-Charger_HA/commit/d32b36c025e8c90ab2af6d57b2237ab6373a9f9c))
+
+### Bug Fixes
+
+* close the config flow's API client when the flow ends ([08db847](https://github.com/alexhaller/Elli-Charger_HA/commit/08db847a998d91cf8083ac81f1ecd1245a6c81ab))
+* default the charging records PDF to the real configuration directory ([3ce4526](https://github.com/alexhaller/Elli-Charger_HA/commit/3ce4526b76c92078fd6edd2bd0298503a3e4e01d))
+* detect a connected car whatever the case of the lifecycle state ([f1b5323](https://github.com/alexhaller/Elli-Charger_HA/commit/f1b532310a747f1d2e1d250242f693909ac5f027))
+* download charging records through the account that owns the station ([df6dcfc](https://github.com/alexhaller/Elli-Charger_HA/commit/df6dcfc063ea542fbba48a4d8febab151e3c9185))
+* keep the RFID cards through an outage of their endpoint ([e2bc9b4](https://github.com/alexhaller/Elli-Charger_HA/commit/e2bc9b4a4a51cae5a85d5b858220543e66ff53cf))
+* pick the latest charging session by its start time ([d222328](https://github.com/alexhaller/Elli-Charger_HA/commit/d22232804a13b19a7b00452df1e0556172b0ad67))
+* refuse a re-authentication with a different Elli account ([3182b12](https://github.com/alexhaller/Elli-Charger_HA/commit/3182b1284a6c285920a2251812efc1f40689b5e5))
+* renew a rejected access token in the charging records download ([ef55863](https://github.com/alexhaller/Elli-Charger_HA/commit/ef55863d3968140cc873966129d158ca84b9b66e))
+* report no session energy instead of 0 when there is no value ([f4a0b0e](https://github.com/alexhaller/Elli-Charger_HA/commit/f4a0b0e020537a69b4e3e8af50373cecbbb44c34))
+* show an unknown serial number instead of the text None ([b51fe87](https://github.com/alexhaller/Elli-Charger_HA/commit/b51fe87c318eeded733fc3809b1cc89af53d922b))
+* tell a failed connection from a rejected authorization in the config flow ([ce68f4c](https://github.com/alexhaller/Elli-Charger_HA/commit/ce68f4c00321369e423e92fee6d9413e28f43022))
+
+### Documentation
+
+* describe the typed snapshot and the options reload ([af15983](https://github.com/alexhaller/Elli-Charger_HA/commit/af15983881ed1dfd1b37425b688493d3eda0c91c))
+
+### Code Refactoring
+
+* close the API client in the executor on unload ([33464d1](https://github.com/alexhaller/Elli-Charger_HA/commit/33464d1a28057a3fd3646c3bb56398530a932c92))
+* describe sensors and binary sensors with entity descriptions ([f8baeb1](https://github.com/alexhaller/Elli-Charger_HA/commit/f8baeb150dcc093c1e79343195b2eb75d4737f8a))
+* move the entity icons to icons.json ([bc8092b](https://github.com/alexhaller/Elli-Charger_HA/commit/bc8092bfadb8b376a55969e02ec34210e1fa2374))
+* name the entities through translations ([526afb8](https://github.com/alexhaller/Elli-Charger_HA/commit/526afb8e291195cc6c19b03e9776d811527d82d2))
+* reload on option changes through OptionsFlowWithReload ([f4c3533](https://github.com/alexhaller/Elli-Charger_HA/commit/f4c35333e51d66fddc92264274be4d8d51bfa037))
+* return None for a last session without a state ([b6ad19a](https://github.com/alexhaller/Elli-Charger_HA/commit/b6ad19a06b60d9e3a7f2dc2f4f50da7ee458925c))
+* type the coordinator snapshot as a dataclass ([9d8246d](https://github.com/alexhaller/Elli-Charger_HA/commit/9d8246d379684743b19d49ac24965a02f0602a51))
+* use the current Home Assistant import locations ([886340a](https://github.com/alexhaller/Elli-Charger_HA/commit/886340a8a40c11b75cf1cd4827ff843cb0181105))
+
 ## [3.0.3](https://github.com/alexhaller/Elli-Charger_HA/compare/v3.0.2...v3.0.3) (2026-11-26)
 
 ### Bug Fixes
