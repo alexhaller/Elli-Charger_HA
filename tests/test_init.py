@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from elli_client import ReauthenticationRequired
+from elli_client.models import Station
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
@@ -188,6 +189,17 @@ async def test_entities_follow_the_session(
     assert _state(hass, "sensor", f"{STATION_ID}_session_rfid") == STATE_UNKNOWN
     assert _state(hass, "binary_sensor", f"{STATION_ID}_charging") == STATE_OFF
     assert _state(hass, "binary_sensor", f"{STATION_ID}_connected") == STATE_OFF
+
+
+async def test_missing_serial_number_is_unknown(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """A station without a serial number must not show the text "None"."""
+    client.get_stations.return_value = [Station(id=STATION_ID, name="Garage")]
+
+    await _setup(hass, config_entry)
+
+    assert _state(hass, "sensor", f"{STATION_ID}_serial_number") == STATE_UNKNOWN
 
 
 async def test_firmware_endpoint_enriches_the_station(

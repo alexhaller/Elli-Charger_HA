@@ -137,7 +137,7 @@ def _serial_number(
     station: Station | None, session: ChargingSession | None
 ) -> str | None:
     """Return the hardware serial number."""
-    return str(station.serial_number) if station else None
+    return station.serial_number if station else None
 
 
 def _session_rfid(
