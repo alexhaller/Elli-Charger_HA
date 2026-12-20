@@ -21,8 +21,12 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import ElliBaseEntity, ElliConfigEntry, ElliDataUpdateCoordinator
-from .const import DOMAIN
+from . import (
+    ElliBaseEntity,
+    ElliConfigEntry,
+    ElliDataUpdateCoordinator,
+    account_device_identifier,
+)
 
 PARALLEL_UPDATES = 0
 
@@ -320,7 +324,7 @@ class ElliRFIDCardSensor(CoordinatorEntity[ElliDataUpdateCoordinator], SensorEnt
     def device_info(self) -> DeviceInfo:
         """Group RFID card sensors under an account-level device."""
         return DeviceInfo(
-            identifiers={(DOMAIN, "account")},
+            identifiers={account_device_identifier(self.coordinator.config_entry)},
             name="Elli Account",
             manufacturer="Elli",
         )

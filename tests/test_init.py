@@ -21,6 +21,7 @@ from homeassistant.exceptions import (
     ServiceValidationError,
     Unauthorized,
 )
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
@@ -47,6 +48,7 @@ from .conftest import (
     REFRESH_TOKEN,
     ROTATED_TOKEN,
     STATION_ID,
+    SUBJECT,
     session,
     tokens,
 )
@@ -324,6 +326,208 @@ async def test_rfid_card_keeps_its_name(
     state = hass.states.get(entity_id)
     assert state is not None
     assert state.attributes["friendly_name"] == "Elli Account RFID ELLI-0001"
+
+
+LEGACY_ACCOUNT = (DOMAIN, "account")
+ACCOUNT = (DOMAIN, f"account_{SUBJECT}")
+
+
+def _legacy_account_device(
+    hass: HomeAssistant, entry: MockConfigEntry, card_id: str, object_id: str
+) -> tuple[dr.DeviceEntry, str]:
+    """Register what an earlier version left: the device and a card sensor on it."""
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={LEGACY_ACCOUNT},
+        name="Elli Account",
+        manufacturer="Elli",
+    )
+    entity = er.async_get(hass).async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{card_id}_rfid_card",
+        config_entry=entry,
+        device_id=device.id,
+        suggested_object_id=object_id,
+    )
+    return device, entity.entity_id
+
+
+async def test_new_account_gets_its_own_device(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, config_entry)
+
+    devices = dr.async_get(hass)
+    device = devices.async_get_device_by_identifier(ACCOUNT, config_entry.entry_id)
+    assert device is not None
+    assert device.name == "Elli Account"
+    assert (
+        devices.async_get_device_by_identifier(LEGACY_ACCOUNT, config_entry.entry_id)
+        is None
+    )
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{CARD_ID}_rfid_card")
+    assert entity_id == "sensor.elli_account_rfid_elli_0001"
+    registry_entry = registry.async_get(entity_id)
+    assert registry_entry is not None
+    assert registry_entry.device_id == device.id
+
+
+async def test_existing_account_device_is_kept(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """The device keeps its ID, area and name; only its identifier is replaced."""
+    config_entry.add_to_hass(hass)
+    old, entity_id = _legacy_account_device(hass, config_entry, CARD_ID, "my_card")
+    area = ar.async_get(hass).async_create("Garage")
+    devices = dr.async_get(hass)
+    devices.async_update_device(old.id, area_id=area.id, name_by_user="My Elli")
+
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    device = devices.async_get_device_by_identifier(ACCOUNT, config_entry.entry_id)
+    assert device is not None
+    assert device.id == old.id
+    assert device.identifiers == {ACCOUNT}
+    assert device.area_id == area.id
+    assert device.name_by_user == "My Elli"
+    assert len(dr.async_entries_for_config_entry(devices, config_entry.entry_id)) == 2
+    registry = er.async_get(hass)
+    assert entity_id == "sensor.my_card"
+    assert (
+        registry.async_get_entity_id("sensor", DOMAIN, f"{CARD_ID}_rfid_card")
+        == entity_id
+    )
+    registry_entry = registry.async_get(entity_id)
+    assert registry_entry is not None
+    assert registry_entry.device_id == old.id
+    assert _state(hass, "sensor", f"{CARD_ID}_rfid_card") == "active"
+
+    # A reload finds the device migrated and leaves it alone
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    device = devices.async_get_device_by_identifier(ACCOUNT, config_entry.entry_id)
+    assert device is not None
+    assert device.id == old.id
+    assert len(dr.async_entries_for_config_entry(devices, config_entry.entry_id)) == 2
+
+
+async def test_two_accounts_keep_their_own_devices(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """Both accounts had a device with the same identifier; each keeps its own."""
+    other = MagicMock()
+    other.refresh.return_value = tokens("refresh-other", "other-subject")
+    other.get_charging_sessions.return_value = []
+    other.get_stations.return_value = [Station(id="station-2", name="Carport")]
+    other.get_firmware_info.return_value = []
+    other.get_rfid_cards.return_value = [
+        RFIDCard(id="card-2", number="ELLI-0002", status="active")
+    ]
+    other_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Elli",
+        unique_id="other-subject",
+        version=2,
+        data={CONF_REFRESH_TOKEN: "refresh-other"},
+    )
+    config_entry.add_to_hass(hass)
+    first, first_entity = _legacy_account_device(hass, config_entry, CARD_ID, "card_a")
+
+    with patch(
+        "custom_components.elli_charger_ha.ElliAPIClient", side_effect=[client, other]
+    ):
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+        other_entry.add_to_hass(hass)
+        second, second_entity = _legacy_account_device(
+            hass, other_entry, "card-2", "card_b"
+        )
+        assert first.id != second.id
+        await hass.config_entries.async_setup(other_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert other_entry.state is ConfigEntryState.LOADED
+    devices = dr.async_get(hass)
+    registry = er.async_get(hass)
+    for entry, subject, old, entity_id in (
+        (config_entry, SUBJECT, first, first_entity),
+        (other_entry, "other-subject", second, second_entity),
+    ):
+        device = devices.async_get_device_by_identifier(
+            (DOMAIN, f"account_{subject}"), entry.entry_id
+        )
+        assert device is not None
+        assert device.id == old.id
+        assert device.identifiers == {(DOMAIN, f"account_{subject}")}
+        assert (
+            devices.async_get_device_by_identifier(LEGACY_ACCOUNT, entry.entry_id)
+            is None
+        )
+        registry_entry = registry.async_get(entity_id)
+        assert registry_entry is not None
+        assert registry_entry.device_id == old.id
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == "active"
+
+
+async def test_entry_without_unique_id_keeps_the_former_device(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    """Without an account subject there is nothing to build the identifier from."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, version=2, data={CONF_REFRESH_TOKEN: REFRESH_TOKEN}
+    )
+    entry.add_to_hass(hass)
+    old, entity_id = _legacy_account_device(hass, entry, CARD_ID, "my_card")
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.LOADED
+    devices = dr.async_get(hass)
+    device = devices.async_get_device_by_identifier(LEGACY_ACCOUNT, entry.entry_id)
+    assert device is not None
+    assert device.id == old.id
+    registry_entry = er.async_get(hass).async_get(entity_id)
+    assert registry_entry is not None
+    assert registry_entry.device_id == old.id
+
+
+async def test_account_device_after_a_return_to_an_older_version(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """An older version adds a device with the former identifier next to the
+    migrated one. The migrated device is used again and setup does not fail.
+    """
+    config_entry.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    migrated = devices.async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={ACCOUNT},
+        name="Elli Account",
+        manufacturer="Elli",
+    )
+    interim, entity_id = _legacy_account_device(hass, config_entry, CARD_ID, "my_card")
+
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    device = devices.async_get_device_by_identifier(ACCOUNT, config_entry.entry_id)
+    assert device is not None
+    assert device.id == migrated.id
+    kept = devices.async_get_device_by_identifier(LEGACY_ACCOUNT, config_entry.entry_id)
+    assert kept is not None
+    assert kept.id == interim.id
+    registry_entry = er.async_get(hass).async_get(entity_id)
+    assert registry_entry is not None
+    assert registry_entry.device_id == migrated.id
 
 
 async def test_entities_follow_the_session(

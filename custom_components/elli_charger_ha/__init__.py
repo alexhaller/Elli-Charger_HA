@@ -19,7 +19,7 @@ from elli_client import (
 from elli_client.models import ChargingSession, RFIDCard, Station
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
@@ -27,6 +27,7 @@ from homeassistant.exceptions import (
     ServiceValidationError,
 )
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
@@ -66,6 +67,9 @@ class ElliData:
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+# What the device of the RFID cards was identified by for every account
+LEGACY_ACCOUNT_IDENTIFIER = (DOMAIN, "account")
+
 SERVICE_DOWNLOAD_CHARGING_RECORDS = "download_charging_records"
 _DEFAULT_PDF_NAME = "charging_records.pdf"
 _DOWNLOAD_SCHEMA = probatio.Schema(
@@ -94,6 +98,43 @@ def _is_auth_error(err: BaseException) -> bool:
         return False
     message = str(err)
     return "Not authenticated" in message or ": 401 " in message
+
+
+def account_device_identifier(entry: ConfigEntry) -> tuple[str, str]:
+    """Return what identifies the device that groups the RFID cards of an account.
+
+    Built from the entry's unique ID, the account's subject. An entry that has
+    none yet -- set up before unique IDs existed, it gets one with the next
+    re-authentication -- keeps the former identifier until then, so that its
+    device is not replaced twice.
+    """
+    if entry.unique_id is None:
+        return LEGACY_ACCOUNT_IDENTIFIER
+    return (DOMAIN, f"account_{entry.unique_id}")
+
+
+@callback
+def _async_migrate_account_device(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Give the account device of an existing installation its own identifier.
+
+    Replacing the identifier in place keeps the device, and with it its area,
+    the name the user gave it and the entities linked to it.
+    """
+    identifier = account_device_identifier(entry)
+    if identifier == LEGACY_ACCOUNT_IDENTIFIER:
+        return
+    registry = dr.async_get(hass)
+    device = registry.async_get_device_by_identifier(
+        LEGACY_ACCOUNT_IDENTIFIER, entry.entry_id
+    )
+    if device is None:
+        return
+    if registry.async_get_device_by_identifier(identifier, entry.entry_id):
+        # Only after a return to an older version and back: that version
+        # created a second device. The migrated one is used again.
+        _LOGGER.debug("Account device was migrated before, leaving %s", device.id)
+        return
+    registry.async_update_device(device.id, new_identifiers={identifier})
 
 
 def _session_start_time(session: ChargingSession) -> datetime:
@@ -212,6 +253,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ElliConfigEntry) -> bool
         raise
 
     entry.runtime_data = coordinator
+    _async_migrate_account_device(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -228,6 +270,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ElliConfigEntry) -> boo
 
 class ElliDataUpdateCoordinator(DataUpdateCoordinator[ElliData]):
     """Class to manage fetching Elli data from the API."""
+
+    config_entry: ElliConfigEntry
 
     def __init__(
         self,
