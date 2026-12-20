@@ -9,7 +9,7 @@ Cloud-polling integration for Elli EV wallboxes via the Elli REST API (OAuth2 PK
 - API documentation: https://github.com/mawiak/elli-client/blob/main/docs/api.md
 
 Key files:
-- `__init__.py` — coordinator poll interval: configurable (default 5 min); `ElliBaseEntity` base class; `ElliCoordinator` type alias; `async_migrate_entry` (v1 → v2)
+- `__init__.py` — coordinator poll interval: configurable (default 5 min); `ElliBaseEntity` base class; `ElliDataUpdateCoordinator` with the `ElliData` snapshot; `async_migrate_entry` (v1 → v2)
 - `config_flow.py` — required user input: the OAuth callback URL pasted by the user; options flow for scan_interval
 - `const.py` — DOMAIN, CONF_REFRESH_TOKEN, CONF_CALLBACK_URL, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
 - Platforms: `sensor.py`, `binary_sensor.py`
@@ -19,8 +19,8 @@ Key files:
 - **Domain**: `elli_charger_ha`; pip-audit packages: `elli-client==1.5.0`
 - **Brand**: `custom_components/elli_charger_ha/brand/icon.png` (256×256) + `brand/icon@2x.png` (512×512)
 - **`.releaserc.json`** `prepareCmd` path: `custom_components/elli_charger_ha/manifest.json`
-- **CI tool versions**: `validate.yml` lints on Python 3.14 and pins `ruff==0.16.1` and
-  `mypy==2.3.0`. Deviation from the global "CLI defaults" rule, on purpose: ruff 0.16
+- **CI tool versions**: `validate.yml` lints on Python 3.14 and pins `ruff` and `mypy` to the
+  versions named in the global CLAUDE.md. Deviation from the global "CLI defaults" rule, on purpose: ruff 0.16
   promoted `I001`, `BLE001` and `SIM103` into its default rule set and broke a previously
   green build with no code change. Home Assistant requires Python >= 3.14.2, so an older
   runner silently resolves to an ancient `homeassistant` and mypy checks against a stale
@@ -34,9 +34,10 @@ Key files:
   resulting callback URL back in; `exchange_callback()` then yields the tokens.
 - **Tokens**: only the refresh token is persisted (`entry.data[CONF_REFRESH_TOKEN]`).
   The coordinator calls `client.refresh()` for an access token and writes the rotated
-  refresh token back via `async_update_entry`. Because that fires the entry update
-  listener, `_async_options_updated` reloads **only** when the scan interval actually
-  changed — otherwise every token rotation would reload the integration in a loop.
+  refresh token back via `async_update_entry`. Never register an entry update
+  listener: it would fire on every token rotation and reload the integration in a loop,
+  and `OptionsFlowWithReload` (which reloads when the scan interval changes) raises
+  `ValueError` if the entry has one.
 - **Only re-authenticate on auth errors.** `_async_update_data` renews the token and
   repeats the fetch only when `_is_auth_error()` says so (`AuthenticationError`, or a
   `ValueError` reading "Not authenticated" / ": 401 "). Never on timeouts: the Elli
