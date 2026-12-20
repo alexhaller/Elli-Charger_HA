@@ -200,12 +200,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ElliConfigEntry) -> bool
 async def async_unload_entry(hass: HomeAssistant, entry: ElliConfigEntry) -> bool:
     """Unload a config entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        try:
-            entry.runtime_data.client.close()
-        except Exception:
-            _LOGGER.warning(
-                "Error closing Elli API client during unload", exc_info=True
-            )
+        await hass.async_add_executor_job(entry.runtime_data.client.close)
 
     return unload_ok
 
