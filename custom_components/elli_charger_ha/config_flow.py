@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
-from typing import Any
+from typing import Any, override
 
 import httpx
 import probatio
@@ -66,6 +66,13 @@ class ElliConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> ElliOptionsFlowHandler:
         """Return the options flow handler."""
         return ElliOptionsFlowHandler()
+
+    @callback
+    @override
+    def async_remove(self) -> None:
+        """Close the API client when the flow ends, however it ends."""
+        if self._client is not None:
+            self.hass.async_add_executor_job(self._client.close)
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None

@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 from elli_client import AuthenticationError, InvalidOAuthCallback, TokenExchangeError
-from homeassistant.config_entries import SOURCE_USER
+from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from pytest_homeassistant.common import MockConfigEntry
@@ -72,6 +72,32 @@ async def test_exchange_errors(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": expected}
+
+
+async def test_flow_closes_its_client_when_the_dialog_is_closed(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    client.close.assert_not_called()
+
+    hass.config_entries.flow.async_abort(result["flow_id"])
+    await hass.async_block_till_done()
+
+    client.close.assert_called_once()
+
+
+async def test_flow_closes_its_client_after_creating_the_entry(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    """The flow's client is closed; the entry is set up with one of its own."""
+    result = await _submit(hass)
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["result"].state is ConfigEntryState.LOADED
+    client.close.assert_called_once()
 
 
 async def test_missing_refresh_token_is_rejected(
