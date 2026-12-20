@@ -50,14 +50,14 @@ def _has_active_session(session: ChargingSession | None) -> bool:
 BINARY_SENSORS: tuple[ElliBinarySensorEntityDescription, ...] = (
     ElliBinarySensorEntityDescription(
         key="charging",
-        name="Charging",
+        translation_key="charging",
         icon="mdi:ev-station",
         device_class=BinarySensorDeviceClass.BATTERY_CHARGING,
         value_fn=_is_charging,
     ),
     ElliBinarySensorEntityDescription(
         key="connected",
-        name="Connected",
+        translation_key="connected",
         icon="mdi:ev-plug-type2",
         device_class=BinarySensorDeviceClass.PLUG,
         value_fn=_has_active_session,

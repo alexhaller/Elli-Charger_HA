@@ -37,5 +37,38 @@
         }
       }
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "charging": {
+        "name": "Lädt"
+      },
+      "connected": {
+        "name": "Verbunden"
+      }
+    },
+    "sensor": {
+      "last_session": {
+        "name": "Letzter Ladevorgang"
+      },
+      "session_energy": {
+        "name": "Energie des Ladevorgangs"
+      },
+      "session_power": {
+        "name": "Ladeleistung"
+      },
+      "session_start": {
+        "name": "Beginn des Ladevorgangs"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "serial_number": {
+        "name": "Seriennummer"
+      },
+      "session_rfid": {
+        "name": "RFID-Karte des Ladevorgangs"
+      }
+    }
   }
 }

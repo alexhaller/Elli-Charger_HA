@@ -157,14 +157,14 @@ def _session_rfid_attributes(session: ChargingSession | None) -> dict[str, Any]:
 SENSORS: tuple[ElliSensorEntityDescription, ...] = (
     ElliSensorEntityDescription(
         key="last_session",
-        name="Last Session",
+        translation_key="last_session",
         icon="mdi:ev-plug-type2",
         value_fn=_last_session_state,
         attrs_fn=_last_session_attributes,
     ),
     ElliSensorEntityDescription(
         key="session_energy",
-        name="Session Energy",
+        translation_key="session_energy",
         icon="mdi:battery-charging",
         device_class=SensorDeviceClass.ENERGY,
         state_class=SensorStateClass.TOTAL_INCREASING,
@@ -173,7 +173,7 @@ SENSORS: tuple[ElliSensorEntityDescription, ...] = (
     ),
     ElliSensorEntityDescription(
         key="session_power",
-        name="Session Power",
+        translation_key="session_power",
         icon="mdi:lightning-bolt",
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
@@ -182,28 +182,28 @@ SENSORS: tuple[ElliSensorEntityDescription, ...] = (
     ),
     ElliSensorEntityDescription(
         key="session_start",
-        name="Session Start",
+        translation_key="session_start",
         icon="mdi:clock-start",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=_session_start,
     ),
     ElliSensorEntityDescription(
         key="firmware",
-        name="Firmware",
+        translation_key="firmware",
         icon="mdi:chip",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_firmware_version,
     ),
     ElliSensorEntityDescription(
         key="serial_number",
-        name="Serial Number",
+        translation_key="serial_number",
         icon="mdi:identifier",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_serial_number,
     ),
     ElliSensorEntityDescription(
         key="session_rfid",
-        name="Session RFID Card",
+        translation_key="session_rfid",
         icon="mdi:card-account-details",
         value_fn=_session_rfid,
         attrs_fn=_session_rfid_attributes,

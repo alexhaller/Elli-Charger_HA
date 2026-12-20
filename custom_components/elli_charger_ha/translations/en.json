@@ -37,5 +37,38 @@
         }
       }
     }
+  },
+  "entity": {
+    "binary_sensor": {
+      "charging": {
+        "name": "Charging"
+      },
+      "connected": {
+        "name": "Connected"
+      }
+    },
+    "sensor": {
+      "last_session": {
+        "name": "Last Session"
+      },
+      "session_energy": {
+        "name": "Session Energy"
+      },
+      "session_power": {
+        "name": "Session Power"
+      },
+      "session_start": {
+        "name": "Session Start"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "serial_number": {
+        "name": "Serial Number"
+      },
+      "session_rfid": {
+        "name": "Session RFID Card"
+      }
+    }
   }
 }

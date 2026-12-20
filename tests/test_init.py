@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import timedelta
 from pathlib import Path
@@ -75,6 +76,24 @@ SENSOR_STATES: dict[str, tuple[str | float, dict[str, Any]]] = {
     "session_rfid": ("ELLI-0001", {"rfid_card_id": CARD_ID}),
 }
 BINARY_SENSOR_STATES: dict[str, str] = {"charging": STATE_ON, "connected": STATE_ON}
+
+# English name and entity ID of every described entity. Both are what existing
+# installations have, so they are spelled out here instead of read from the code.
+ENTITY_NAMES: dict[str, tuple[str, str]] = {
+    "last_session": ("Last Session", "sensor.elli_wallbox_garage_last_session"),
+    "session_energy": ("Session Energy", "sensor.elli_wallbox_garage_session_energy"),
+    "session_power": ("Session Power", "sensor.elli_wallbox_garage_session_power"),
+    "session_start": ("Session Start", "sensor.elli_wallbox_garage_session_start"),
+    "firmware": ("Firmware", "sensor.elli_wallbox_garage_firmware"),
+    "serial_number": ("Serial Number", "sensor.elli_wallbox_garage_serial_number"),
+    "session_rfid": (
+        "Session RFID Card",
+        "sensor.elli_wallbox_garage_session_rfid_card",
+    ),
+    "charging": ("Charging", "binary_sensor.elli_wallbox_garage_charging"),
+    "connected": ("Connected", "binary_sensor.elli_wallbox_garage_connected"),
+}
+TRANSLATIONS = Path(__file__).parent.parent / "custom_components" / DOMAIN
 
 
 def _state(hass: HomeAssistant, platform: str, unique_id: str) -> str:
@@ -160,6 +179,27 @@ def test_every_description_has_an_expected_state() -> None:
     assert {description.key for description in BINARY_SENSORS} == set(
         BINARY_SENSOR_STATES
     )
+    assert set(SENSOR_STATES) | set(BINARY_SENSOR_STATES) == set(ENTITY_NAMES)
+
+
+@pytest.mark.parametrize(
+    "file", ["strings.json", "translations/en.json", "translations/de.json"]
+)
+def test_every_description_is_translated(file: str) -> None:
+    """Each description names itself through its translation key."""
+    entity = json.loads((TRANSLATIONS / file).read_text(encoding="utf-8"))["entity"]
+
+    for platform, descriptions in (
+        ("sensor", SENSORS),
+        ("binary_sensor", BINARY_SENSORS),
+    ):
+        assert set(entity[platform]) == {d.translation_key for d in descriptions}
+        for description in descriptions:
+            assert description.translation_key == description.key
+            name = entity[platform][description.key]["name"]
+            assert name
+            if not file.endswith("de.json"):
+                assert name == ENTITY_NAMES[description.key][0]
 
 
 @pytest.mark.parametrize("description", SENSORS, ids=lambda d: d.key)
@@ -176,10 +216,11 @@ async def test_sensor_descriptions(
     entity_id = registry.async_get_entity_id(
         "sensor", DOMAIN, f"{STATION_ID}_{description.key}"
     )
-    assert entity_id is not None
+    assert entity_id == ENTITY_NAMES[description.key][1]
     registry_entry = registry.async_get(entity_id)
     assert registry_entry is not None
-    assert registry_entry.original_name == description.name
+    assert registry_entry.original_name == ENTITY_NAMES[description.key][0]
+    assert registry_entry.translation_key == description.key
     assert registry_entry.entity_category is description.entity_category
     assert registry_entry.disabled_by is None
 
@@ -216,10 +257,11 @@ async def test_binary_sensor_descriptions(
     entity_id = registry.async_get_entity_id(
         "binary_sensor", DOMAIN, f"{STATION_ID}_{description.key}"
     )
-    assert entity_id is not None
+    assert entity_id == ENTITY_NAMES[description.key][1]
     registry_entry = registry.async_get(entity_id)
     assert registry_entry is not None
-    assert registry_entry.original_name == description.name
+    assert registry_entry.original_name == ENTITY_NAMES[description.key][0]
+    assert registry_entry.translation_key == description.key
     assert registry_entry.entity_category is None
 
     state = hass.states.get(entity_id)
