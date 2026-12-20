@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from elli_client import ReauthenticationRequired
@@ -421,6 +421,54 @@ async def test_service_writes_the_pdf(
     client.get_charging_records_pdf.assert_called_once_with(
         STATION_ID, CARD_ID, "2026-10-01", "2026-11-01", "Europe/Berlin"
     )
+
+
+async def test_service_uses_the_account_of_the_station(
+    hass: HomeAssistant,
+    client: MagicMock,
+    config_entry: MockConfigEntry,
+    tmp_path: Path,
+) -> None:
+    """With several accounts the download goes through the one owning the station."""
+    other = MagicMock()
+    other.refresh.return_value = tokens("refresh-other", "other-subject")
+    other.get_charging_sessions.return_value = []
+    other.get_stations.return_value = [Station(id="station-2", name="Carport")]
+    other.get_firmware_info.return_value = []
+    other.get_rfid_cards.return_value = []
+    other.get_charging_records_pdf.return_value = b"%PDF-other"
+    other_entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Elli",
+        unique_id="other-subject",
+        version=2,
+        data={CONF_REFRESH_TOKEN: "refresh-other"},
+    )
+    with patch(
+        "custom_components.elli_charger_ha.ElliAPIClient", side_effect=[client, other]
+    ):
+        await _setup(hass, config_entry)
+        await _setup(hass, other_entry)
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    output = tmp_path / "records.pdf"
+
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE,
+        {**_download(str(output)), "station_id": "station-2"},
+        blocking=True,
+    )
+
+    assert output.read_bytes() == b"%PDF-other"
+    client.get_charging_records_pdf.assert_not_called()
+
+    with pytest.raises(ServiceValidationError, match="station-3"):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE,
+            {**_download(str(output)), "station_id": "station-3"},
+            blocking=True,
+        )
 
 
 async def test_service_defaults_to_the_configuration_directory(

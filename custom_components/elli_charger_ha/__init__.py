@@ -122,16 +122,28 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if not entries:
             raise ServiceValidationError("No Elli account is set up")
+        station_id: str = call.data["station_id"]
+        coordinator: ElliDataUpdateCoordinator | None = next(
+            (
+                entry.runtime_data
+                for entry in entries
+                if any(s.id == station_id for s in entry.runtime_data.data.stations)
+            ),
+            None,
+        )
+        if coordinator is None:
+            raise ServiceValidationError(
+                f"No configured Elli account has a station with the ID {station_id}"
+            )
         # Resolving and checking the path touches the file system
         output_path = await hass.async_add_executor_job(
             _checked_pdf_path,
             hass,
             call.data.get("output_path") or hass.config.path(_DEFAULT_PDF_NAME),
         )
-        coordinator = entries[0].runtime_data
         pdf_bytes: bytes = await hass.async_add_executor_job(
             coordinator.client.get_charging_records_pdf,
-            call.data["station_id"],
+            station_id,
             call.data["rfid_card_id"],
             call.data["created_at_after"],
             call.data["created_at_before"],
