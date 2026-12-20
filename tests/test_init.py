@@ -182,7 +182,7 @@ async def test_entities_follow_the_session(
     await _setup(hass, config_entry)
 
     assert _state(hass, "sensor", f"{STATION_ID}_last_session") == "idle"
-    assert float(_state(hass, "sensor", f"{STATION_ID}_session_energy")) == 0
+    assert _state(hass, "sensor", f"{STATION_ID}_session_energy") == STATE_UNKNOWN
     assert float(_state(hass, "sensor", f"{STATION_ID}_session_power")) == 0
     assert _state(hass, "sensor", f"{STATION_ID}_session_start") == STATE_UNKNOWN
     assert _state(hass, "sensor", f"{STATION_ID}_session_rfid") == STATE_UNKNOWN

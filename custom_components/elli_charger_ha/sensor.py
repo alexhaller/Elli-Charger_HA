@@ -93,11 +93,18 @@ def _last_session_attributes(session: ChargingSession | None) -> dict[str, Any]:
     return attrs
 
 
-def _session_energy(station: Station | None, session: ChargingSession | None) -> float:
-    """Return the energy of the latest session in kWh."""
+def _session_energy(
+    station: Station | None, session: ChargingSession | None
+) -> float | None:
+    """Return the energy of the latest session in kWh.
+
+    None, not 0, without a value: the sensor is TOTAL_INCREASING, so a 0 from
+    a momentarily empty session list would count as a meter reset and the
+    session's energy would be added to the statistics a second time.
+    """
     if session and session.energy_consumption_wh is not None:
         return round(session.energy_consumption_wh / 1000, 2)
-    return 0
+    return None
 
 
 def _session_power(station: Station | None, session: ChargingSession | None) -> float:
