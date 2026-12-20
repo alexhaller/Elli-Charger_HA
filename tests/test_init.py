@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from elli_client import ReauthenticationRequired
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
-from homeassistant.const import STATE_ON
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
@@ -17,15 +18,49 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.elli_charger_ha.binary_sensor import (
+    BINARY_SENSORS,
+    ElliBinarySensorEntityDescription,
+)
 from custom_components.elli_charger_ha.const import (
     CONF_REFRESH_TOKEN,
     CONF_SCAN_INTERVAL,
     DOMAIN,
 )
+from custom_components.elli_charger_ha.sensor import (
+    SENSORS,
+    ElliSensorEntityDescription,
+)
 
 from .conftest import CARD_ID, REFRESH_TOKEN, ROTATED_TOKEN, STATION_ID, tokens
 
 SERVICE = "download_charging_records"
+
+# State and extra attributes of every described entity for the conftest account.
+# A float is compared numerically, like the states in test_setup_creates_entities.
+SENSOR_STATES: dict[str, tuple[str | float, dict[str, Any]]] = {
+    "last_session": (
+        "charging",
+        {
+            "session_id": "session-1",
+            "station_id": STATION_ID,
+            "session_energy": 12.35,
+            "session_power": 11.001,
+            "lifecycle_state": "active",
+            "charging_state": "charging",
+            "rfid_card_id": CARD_ID,
+            "rfid_card": "ELLI-0001",
+            "start_time": "2026-11-07T10:00:00+00:00",
+        },
+    ),
+    "session_energy": (12.35, {}),
+    "session_power": (11.001, {}),
+    "session_start": ("2026-11-07T10:00:00+00:00", {}),
+    "firmware": ("2.0.0", {}),
+    "serial_number": ("SN123", {}),
+    "session_rfid": ("ELLI-0001", {"rfid_card_id": CARD_ID}),
+}
+BINARY_SENSOR_STATES: dict[str, str] = {"charging": STATE_ON, "connected": STATE_ON}
 
 
 def _state(hass: HomeAssistant, platform: str, unique_id: str) -> str:
@@ -62,6 +97,97 @@ async def test_setup_creates_entities(
     assert _state(hass, "sensor", f"{CARD_ID}_rfid_card") == "active"
     assert _state(hass, "binary_sensor", f"{STATION_ID}_charging") == STATE_ON
     assert _state(hass, "binary_sensor", f"{STATION_ID}_connected") == STATE_ON
+
+
+def test_every_description_has_an_expected_state() -> None:
+    assert {description.key for description in SENSORS} == set(SENSOR_STATES)
+    assert {description.key for description in BINARY_SENSORS} == set(
+        BINARY_SENSOR_STATES
+    )
+
+
+@pytest.mark.parametrize("description", SENSORS, ids=lambda d: d.key)
+async def test_sensor_descriptions(
+    hass: HomeAssistant,
+    client: MagicMock,
+    config_entry: MockConfigEntry,
+    description: ElliSensorEntityDescription,
+) -> None:
+    await _setup(hass, config_entry)
+    expected_state, expected_attributes = SENSOR_STATES[description.key]
+
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id(
+        "sensor", DOMAIN, f"{STATION_ID}_{description.key}"
+    )
+    assert entity_id is not None
+    registry_entry = registry.async_get(entity_id)
+    assert registry_entry is not None
+    assert registry_entry.original_name == description.name
+    assert registry_entry.entity_category is description.entity_category
+    assert registry_entry.disabled_by is None
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    if isinstance(expected_state, float):
+        assert float(state.state) == expected_state
+    else:
+        assert state.state == expected_state
+    assert state.attributes.get("icon") == description.icon
+    assert state.attributes.get("device_class") == description.device_class
+    assert state.attributes.get("state_class") == description.state_class
+    assert (
+        state.attributes.get("unit_of_measurement")
+        == description.native_unit_of_measurement
+    )
+    for key, value in expected_attributes.items():
+        assert state.attributes[key] == value
+    if description.attrs_fn is None:
+        assert "session_id" not in state.attributes
+        assert "rfid_card_id" not in state.attributes
+
+
+@pytest.mark.parametrize("description", BINARY_SENSORS, ids=lambda d: d.key)
+async def test_binary_sensor_descriptions(
+    hass: HomeAssistant,
+    client: MagicMock,
+    config_entry: MockConfigEntry,
+    description: ElliBinarySensorEntityDescription,
+) -> None:
+    await _setup(hass, config_entry)
+
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{STATION_ID}_{description.key}"
+    )
+    assert entity_id is not None
+    registry_entry = registry.async_get(entity_id)
+    assert registry_entry is not None
+    assert registry_entry.original_name == description.name
+    assert registry_entry.entity_category is None
+
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == BINARY_SENSOR_STATES[description.key]
+    assert state.attributes.get("icon") == description.icon
+    assert state.attributes.get("device_class") == description.device_class
+
+
+async def test_entities_follow_the_session(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """Without a session the described entities fall back to their idle values."""
+    client.get_charging_sessions.return_value = []
+
+    await _setup(hass, config_entry)
+
+    assert _state(hass, "sensor", f"{STATION_ID}_last_session") == "idle"
+    assert float(_state(hass, "sensor", f"{STATION_ID}_session_energy")) == 0
+    assert float(_state(hass, "sensor", f"{STATION_ID}_session_power")) == 0
+    assert _state(hass, "sensor", f"{STATION_ID}_session_start") == STATE_UNKNOWN
+    assert _state(hass, "sensor", f"{STATION_ID}_session_rfid") == STATE_UNKNOWN
+    assert _state(hass, "binary_sensor", f"{STATION_ID}_charging") == STATE_OFF
+    assert _state(hass, "binary_sensor", f"{STATION_ID}_connected") == STATE_OFF
 
 
 async def test_firmware_endpoint_enriches_the_station(
@@ -169,6 +295,30 @@ async def test_only_auth_errors_renew_the_token(
 
     assert client.refresh.call_count == refreshes
     assert coordinator.last_update_success is (refreshes == 2)
+
+
+async def test_token_rotation_at_runtime_does_not_reload(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """Writing the rotated token to the entry must leave the entry loaded as is."""
+    await _setup(hass, config_entry)
+    coordinator = config_entry.runtime_data
+    sessions = client.get_charging_sessions.return_value
+    client.get_charging_sessions.side_effect = [
+        ValueError("API request failed: 401 Unauthorized"),
+        sessions,
+    ]
+    client.refresh.return_value = tokens(ROTATED_TOKEN)
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert config_entry.data[CONF_REFRESH_TOKEN] == ROTATED_TOKEN
+    assert coordinator.last_update_success
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.runtime_data is coordinator
+    assert client.refresh.call_count == 2
+    client.close.assert_not_called()
 
 
 async def test_options_flow_reloads_with_the_new_interval(
