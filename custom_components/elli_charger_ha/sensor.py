@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, override
 
+from elli_client.models import RFIDCard
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
@@ -15,12 +16,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import (
-    CoordinatorEntity,
-    DataUpdateCoordinator,
-)
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import ElliBaseEntity, ElliConfigEntry, ElliCoordinator
+from . import ElliBaseEntity, ElliConfigEntry, ElliDataUpdateCoordinator
 from .const import DOMAIN
 
 PARALLEL_UPDATES = 0
@@ -32,24 +30,22 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Elli Charger sensors based on a config entry."""
-    coordinator: ElliCoordinator = entry.runtime_data
+    coordinator = entry.runtime_data
 
     entities: list[SensorEntity] = []
 
-    if coordinator.data and (stations := coordinator.data.get("stations")):
-        for station in stations:
-            station_id = station.id
-            entities.append(ElliLastSessionSensor(coordinator, station_id))
-            entities.append(ElliSessionEnergySensor(coordinator, station_id))
-            entities.append(ElliSessionPowerSensor(coordinator, station_id))
-            entities.append(ElliSessionStartSensor(coordinator, station_id))
-            entities.append(ElliFirmwareSensor(coordinator, station_id))
-            entities.append(ElliSerialNumberSensor(coordinator, station_id))
-            entities.append(ElliSessionRfidSensor(coordinator, station_id))
+    for station in coordinator.data.stations:
+        station_id = station.id
+        entities.append(ElliLastSessionSensor(coordinator, station_id))
+        entities.append(ElliSessionEnergySensor(coordinator, station_id))
+        entities.append(ElliSessionPowerSensor(coordinator, station_id))
+        entities.append(ElliSessionStartSensor(coordinator, station_id))
+        entities.append(ElliFirmwareSensor(coordinator, station_id))
+        entities.append(ElliSerialNumberSensor(coordinator, station_id))
+        entities.append(ElliSessionRfidSensor(coordinator, station_id))
 
-    if coordinator.data and (rfid_cards := coordinator.data.get("rfid_cards")):
-        for card in rfid_cards:
-            entities.append(ElliRFIDCardSensor(coordinator, card.id))
+    for card in coordinator.data.rfid_cards:
+        entities.append(ElliRFIDCardSensor(coordinator, card.id))
 
     async_add_entities(entities)
 
@@ -64,7 +60,7 @@ class ElliLastSessionSensor(ElliBaseSensor):
     _attr_icon = "mdi:ev-plug-type2"
     _attr_name = "Last Session"
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
         self._attr_unique_id = f"{station_id}_last_session"
 
@@ -132,7 +128,7 @@ class ElliSessionEnergySensor(ElliBaseSensor):
     _attr_icon = "mdi:battery-charging"
     _attr_name = "Session Energy"
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
         self._attr_unique_id = f"{station_id}_session_energy"
 
@@ -154,7 +150,7 @@ class ElliSessionPowerSensor(ElliBaseSensor):
     _attr_icon = "mdi:lightning-bolt"
     _attr_name = "Session Power"
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
         self._attr_unique_id = f"{station_id}_session_power"
 
@@ -174,7 +170,7 @@ class ElliSessionStartSensor(ElliBaseSensor):
     _attr_icon = "mdi:clock-start"
     _attr_name = "Session Start"
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
         self._attr_unique_id = f"{station_id}_session_start"
 
@@ -197,7 +193,7 @@ class ElliFirmwareSensor(ElliBaseSensor):
     _attr_icon = "mdi:chip"
     _attr_name = "Firmware"
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
         self._attr_unique_id = f"{station_id}_firmware"
 
@@ -215,7 +211,7 @@ class ElliSerialNumberSensor(ElliBaseSensor):
     _attr_icon = "mdi:identifier"
     _attr_name = "Serial Number"
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
         self._attr_unique_id = f"{station_id}_serial_number"
 
@@ -232,7 +228,7 @@ class ElliSessionRfidSensor(ElliBaseSensor):
     _attr_icon = "mdi:card-account-details"
     _attr_name = "Session RFID Card"
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
         self._attr_unique_id = f"{station_id}_session_rfid"
 
@@ -253,23 +249,21 @@ class ElliSessionRfidSensor(ElliBaseSensor):
         return {"rfid_card_id": session.rfid_card_id}
 
 
-class ElliRFIDCardSensor(CoordinatorEntity[DataUpdateCoordinator[dict]], SensorEntity):
+class ElliRFIDCardSensor(CoordinatorEntity[ElliDataUpdateCoordinator], SensorEntity):
     """Sensor representing an RFID card linked to the Elli account."""
 
     has_entity_name = True
     _attr_icon = "mdi:card-account-details"
 
-    def __init__(self, coordinator: DataUpdateCoordinator[dict], card_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, card_id: str) -> None:
         """Initialize the sensor."""
         super().__init__(coordinator)
         self._card_id = card_id
         self._attr_unique_id = f"{card_id}_rfid_card"
 
-    def _get_card(self):
+    def _get_card(self) -> RFIDCard | None:
         """Return the RFID card object."""
-        if not self.coordinator.data:
-            return None
-        cards = self.coordinator.data.get("rfid_cards", [])
+        cards = self.coordinator.data.rfid_cards
         return next((c for c in cards if c.id == self._card_id), None)
 
     @override

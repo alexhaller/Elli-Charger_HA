@@ -30,7 +30,7 @@ async def async_get_config_entry_diagnostics(
 ) -> dict[str, Any]:
     """Return the entry settings and the last data fetched, without identifiers."""
     coordinator = entry.runtime_data
-    data = coordinator.data or {}
+    data = coordinator.data
     return async_redact_data(
         {
             "entry": {"data": dict(entry.data), "options": dict(entry.options)},
@@ -39,8 +39,9 @@ async def async_get_config_entry_diagnostics(
             if coordinator.update_interval
             else None,
             "data": {
-                key: [item.model_dump() for item in items]
-                for key, items in data.items()
+                "sessions": [item.model_dump() for item in data.sessions],
+                "stations": [item.model_dump() for item in data.stations],
+                "rfid_cards": [item.model_dump() for item in data.rfid_cards],
             },
         },
         TO_REDACT,

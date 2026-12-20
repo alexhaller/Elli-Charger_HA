@@ -4,18 +4,19 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from time import monotonic
 from typing import Any, override
 
 import probatio
-from elli_client import (  # type: ignore[import-not-found]
+from elli_client import (
     AuthenticationError,
     ElliAPIClient,
     ReauthenticationRequired,
 )
-from elli_client.models import ChargingSession  # type: ignore[import-not-found]
+from elli_client.models import ChargingSession, RFIDCard, Station
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -50,8 +51,17 @@ ChargingSession.model_rebuild(force=True)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
-type ElliCoordinator = DataUpdateCoordinator[dict]
 type ElliConfigEntry = ConfigEntry[ElliDataUpdateCoordinator]
+
+
+@dataclass(frozen=True, slots=True)
+class ElliData:
+    """What one poll of the Elli account returned."""
+
+    sessions: list[ChargingSession]
+    stations: list[Station]
+    rfid_cards: list[RFIDCard]
+
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -113,7 +123,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if not entries:
             raise ServiceValidationError("No Elli account is set up")
         output_path = _checked_pdf_path(hass, call.data["output_path"])
-        coordinator: ElliDataUpdateCoordinator = entries[0].runtime_data
+        coordinator = entries[0].runtime_data
         pdf_bytes: bytes = await hass.async_add_executor_job(
             coordinator.client.get_charging_records_pdf,
             call.data["station_id"],
@@ -211,14 +221,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ElliConfigEntry) -> boo
     return unload_ok
 
 
-class ElliDataUpdateCoordinator(DataUpdateCoordinator[dict]):
+class ElliDataUpdateCoordinator(DataUpdateCoordinator[ElliData]):
     """Class to manage fetching Elli data from the API."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         client: ElliAPIClient,
-        entry: ConfigEntry,
+        entry: ElliConfigEntry,
         update_interval: timedelta,
     ) -> None:
         """Initialize the coordinator."""
@@ -253,7 +263,7 @@ class ElliDataUpdateCoordinator(DataUpdateCoordinator[dict]):
             )
 
     @override
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> ElliData:
         """Fetch data from API endpoint."""
         try:
             return await self._fetch_data()
@@ -278,7 +288,7 @@ class ElliDataUpdateCoordinator(DataUpdateCoordinator[dict]):
         finally:
             _LOGGER.debug("%s took %.1f s", label, monotonic() - started)
 
-    async def _fetch_data(self) -> dict:
+    async def _fetch_data(self) -> ElliData:
         """Fetch sessions, stations, RFID cards and accumulated data from the API."""
         sessions = await self._timed(
             "get_charging_sessions", self.client.get_charging_sessions
@@ -293,13 +303,9 @@ class ElliDataUpdateCoordinator(DataUpdateCoordinator[dict]):
             _LOGGER.warning("Could not fetch RFID cards: %s", err)
             rfid_cards = []
 
-        return {
-            "sessions": sessions,
-            "stations": stations,
-            "rfid_cards": rfid_cards,
-        }
+        return ElliData(sessions=sessions, stations=stations, rfid_cards=rfid_cards)
 
-    async def _merge_firmware_info(self, stations: list) -> None:
+    async def _merge_firmware_info(self, stations: list[Station]) -> None:
         """Fetch firmware info and merge it into the station list.
 
         Enrichment only: /stations already carries firmware_version. The
@@ -342,24 +348,24 @@ class ElliDataUpdateCoordinator(DataUpdateCoordinator[dict]):
                 station.firmware_version = firmware_map[station.id].version
 
 
-class ElliBaseEntity(CoordinatorEntity[ElliCoordinator]):
+class ElliBaseEntity(CoordinatorEntity[ElliDataUpdateCoordinator]):
     """Shared base for all Elli Charger station entities."""
 
     has_entity_name = True
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         """Initialize the entity."""
         super().__init__(coordinator)
         self._station_id = station_id
 
-    def _get_station(self):
+    def _get_station(self) -> Station | None:
         """Return the station object for this entity."""
-        stations = self.coordinator.data.get("stations", [])
+        stations = self.coordinator.data.stations
         return next((s for s in stations if s.id == self._station_id), None)
 
-    def _get_latest_session(self):
+    def _get_latest_session(self) -> ChargingSession | None:
         """Return the latest session for this station."""
-        sessions = self.coordinator.data.get("sessions", [])
+        sessions = self.coordinator.data.sessions
         return next((s for s in sessions if s.station_id == self._station_id), None)
 
     def _has_active_session(self) -> bool:

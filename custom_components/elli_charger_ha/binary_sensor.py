@@ -9,7 +9,7 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from . import ElliBaseEntity, ElliConfigEntry, ElliCoordinator
+from . import ElliBaseEntity, ElliConfigEntry, ElliDataUpdateCoordinator
 
 PARALLEL_UPDATES = 0
 
@@ -20,15 +20,14 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up Elli Charger binary sensors based on a config entry."""
-    coordinator: ElliCoordinator = entry.runtime_data
+    coordinator = entry.runtime_data
 
     entities: list[BinarySensorEntity] = []
 
-    if coordinator.data and (stations := coordinator.data.get("stations")):
-        for station in stations:
-            station_id = station.id
-            entities.append(ElliChargingBinarySensor(coordinator, station_id))
-            entities.append(ElliConnectedBinarySensor(coordinator, station_id))
+    for station in coordinator.data.stations:
+        station_id = station.id
+        entities.append(ElliChargingBinarySensor(coordinator, station_id))
+        entities.append(ElliConnectedBinarySensor(coordinator, station_id))
 
     async_add_entities(entities)
 
@@ -44,7 +43,7 @@ class ElliChargingBinarySensor(ElliBaseBinarySensor):
     _attr_icon = "mdi:ev-station"
     _attr_name = "Charging"
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
         self._attr_unique_id = f"{station_id}_charging"
 
@@ -61,7 +60,7 @@ class ElliConnectedBinarySensor(ElliBaseBinarySensor):
     _attr_icon = "mdi:ev-plug-type2"
     _attr_name = "Connected"
 
-    def __init__(self, coordinator: ElliCoordinator, station_id: str) -> None:
+    def __init__(self, coordinator: ElliDataUpdateCoordinator, station_id: str) -> None:
         super().__init__(coordinator, station_id)
         self._attr_unique_id = f"{station_id}_connected"
 

@@ -8,12 +8,12 @@ import logging
 from typing import Any
 
 import probatio
-from elli_client import (  # type: ignore[import-not-found]
+from elli_client import (
     AuthenticationError,
     ElliAPIClient,
     InvalidOAuthCallback,
 )
-from elli_client.models import TokenResponse  # type: ignore[import-not-found]
+from elli_client.models import AuthorizationSession, TokenResponse
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import callback
@@ -55,9 +55,8 @@ class ElliConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Initialize the flow."""
-        # elli_client ships no types to mypy here, so these are plain Any.
-        self._client: Any = None
-        self._authorization: Any = None
+        self._client: ElliAPIClient | None = None
+        self._authorization: AuthorizationSession | None = None
 
     @staticmethod
     @callback
