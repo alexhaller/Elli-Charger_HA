@@ -1,0 +1,38 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "charging": {
+        "default": "mdi:ev-station"
+      },
+      "connected": {
+        "default": "mdi:ev-plug-type2"
+      }
+    },
+    "sensor": {
+      "last_session": {
+        "default": "mdi:ev-plug-type2"
+      },
+      "session_energy": {
+        "default": "mdi:battery-charging"
+      },
+      "session_power": {
+        "default": "mdi:lightning-bolt"
+      },
+      "session_start": {
+        "default": "mdi:clock-start"
+      },
+      "firmware": {
+        "default": "mdi:chip"
+      },
+      "serial_number": {
+        "default": "mdi:identifier"
+      },
+      "session_rfid": {
+        "default": "mdi:card-account-details"
+      },
+      "rfid_card": {
+        "default": "mdi:card-account-details"
+      }
+    }
+  }
+}

@@ -36,6 +36,7 @@ from custom_components.elli_charger_ha.const import (
 )
 from custom_components.elli_charger_ha.sensor import (
     SENSORS,
+    ElliRFIDCardSensor,
     ElliSensorEntityDescription,
     _last_session_state,
 )
@@ -92,6 +93,23 @@ ENTITY_NAMES: dict[str, tuple[str, str]] = {
     ),
     "charging": ("Charging", "binary_sensor.elli_wallbox_garage_charging"),
     "connected": ("Connected", "binary_sensor.elli_wallbox_garage_connected"),
+}
+# The icon of every entity, as icons.json has to provide it.
+ENTITY_ICONS: dict[str, dict[str, str]] = {
+    "sensor": {
+        "last_session": "mdi:ev-plug-type2",
+        "session_energy": "mdi:battery-charging",
+        "session_power": "mdi:lightning-bolt",
+        "session_start": "mdi:clock-start",
+        "firmware": "mdi:chip",
+        "serial_number": "mdi:identifier",
+        "session_rfid": "mdi:card-account-details",
+        "rfid_card": "mdi:card-account-details",
+    },
+    "binary_sensor": {
+        "charging": "mdi:ev-station",
+        "connected": "mdi:ev-plug-type2",
+    },
 }
 TRANSLATIONS = Path(__file__).parent.parent / "custom_components" / DOMAIN
 
@@ -230,7 +248,7 @@ async def test_sensor_descriptions(
         assert float(state.state) == expected_state
     else:
         assert state.state == expected_state
-    assert state.attributes.get("icon") == description.icon
+    assert "icon" not in state.attributes
     assert state.attributes.get("device_class") == description.device_class
     assert state.attributes.get("state_class") == description.state_class
     assert (
@@ -267,8 +285,44 @@ async def test_binary_sensor_descriptions(
     state = hass.states.get(entity_id)
     assert state is not None
     assert state.state == BINARY_SENSOR_STATES[description.key]
-    assert state.attributes.get("icon") == description.icon
+    assert "icon" not in state.attributes
     assert state.attributes.get("device_class") == description.device_class
+
+
+def test_icons_file_covers_every_entity() -> None:
+    """The icons come from icons.json, looked up by platform and translation key."""
+    icons = json.loads((TRANSLATIONS / "icons.json").read_text(encoding="utf-8"))
+
+    assert icons == {
+        "entity": {
+            platform: {key: {"default": icon} for key, icon in keys.items()}
+            for platform, keys in ENTITY_ICONS.items()
+        }
+    }
+    assert set(ENTITY_ICONS["sensor"]) == {d.translation_key for d in SENSORS} | {
+        ElliRFIDCardSensor._attr_translation_key
+    }
+    assert set(ENTITY_ICONS["binary_sensor"]) == {
+        d.translation_key for d in BINARY_SENSORS
+    }
+
+
+async def test_rfid_card_keeps_its_name(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """The card is named after its number, which no translation can provide."""
+    await _setup(hass, config_entry)
+
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{CARD_ID}_rfid_card")
+    assert entity_id == "sensor.elli_account_rfid_elli_0001"
+    registry_entry = registry.async_get(entity_id)
+    assert registry_entry is not None
+    assert registry_entry.original_name == "RFID ELLI-0001"
+    assert registry_entry.translation_key == "rfid_card"
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.attributes["friendly_name"] == "Elli Account RFID ELLI-0001"
 
 
 async def test_entities_follow_the_session(
