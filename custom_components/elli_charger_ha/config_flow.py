@@ -7,6 +7,7 @@ import json
 import logging
 from typing import Any
 
+import httpx
 import probatio
 from elli_client import (
     AuthenticationError,
@@ -172,9 +173,12 @@ class ElliConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except InvalidOAuthCallback as err:
             raise InvalidCallback from err
         except AuthenticationError as err:
+            # The client reports a request that never got an answer as a
+            # TokenExchangeError caused by the httpx error. Anything it does
+            # not raise itself is a bug and is left to the caller's "unknown".
+            if isinstance(err.__cause__, httpx.HTTPError):
+                raise CannotConnect from err
             raise InvalidAuth from err
-        except Exception as err:
-            raise CannotConnect from err
 
         if not tokens.refresh_token:
             raise InvalidAuth("Elli did not return a refresh token")

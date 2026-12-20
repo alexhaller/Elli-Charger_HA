@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
-from elli_client import AuthenticationError, InvalidOAuthCallback
+from elli_client import AuthenticationError, InvalidOAuthCallback, TokenExchangeError
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
@@ -19,6 +20,13 @@ from custom_components.elli_charger_ha.const import (
 )
 
 from .conftest import CALLBACK_URL, REFRESH_TOKEN, ROTATED_TOKEN, SUBJECT, tokens
+
+
+def _transport_failure() -> TokenExchangeError:
+    """Build what the client raises when the token request gets no answer."""
+    error = TokenExchangeError("OAuth token endpoint request failed")
+    error.__cause__ = httpx.ConnectError("offline")
+    return error
 
 
 async def _submit(hass: HomeAssistant, callback_url: str = CALLBACK_URL) -> dict:
@@ -51,7 +59,8 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, client: MagicMock) -
     [
         (InvalidOAuthCallback("bad"), "invalid_callback"),
         (AuthenticationError("rejected"), "invalid_auth"),
-        (OSError("offline"), "cannot_connect"),
+        (_transport_failure(), "cannot_connect"),
+        (RuntimeError("bug"), "unknown"),
     ],
 )
 async def test_exchange_errors(
