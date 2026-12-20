@@ -37,7 +37,6 @@ from custom_components.elli_charger_ha.const import (
 )
 from custom_components.elli_charger_ha.sensor import (
     SENSORS,
-    ElliRFIDCardSensor,
     ElliSensorEntityDescription,
     _last_session_state,
 )
