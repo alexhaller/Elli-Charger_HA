@@ -39,11 +39,13 @@ def id_token(subject: str = SUBJECT) -> str:
     return f"{part({'alg': 'none'})}.{part({'sub': subject})}.sig"
 
 
-def tokens(refresh_token: str | None = REFRESH_TOKEN) -> TokenResponse:
+def tokens(
+    refresh_token: str | None = REFRESH_TOKEN, subject: str = SUBJECT
+) -> TokenResponse:
     return TokenResponse(
         access_token="access",
         refresh_token=refresh_token,
-        id_token=id_token(),
+        id_token=id_token(subject),
     )
 
 

@@ -24,7 +24,8 @@
     },
     "abort": {
       "already_configured": "Dieses Elli-Konto ist bereits konfiguriert",
-      "reauth_successful": "Erneute Authentifizierung war erfolgreich"
+      "reauth_successful": "Erneute Authentifizierung war erfolgreich",
+      "wrong_account": "Die Anmeldung erfolgte mit einem anderen Elli-Konto als dem, zu dem dieser Eintrag gehört. Bitte starten Sie erneut und melden Sie sich mit dem ursprünglichen Konto an."
     }
   },
   "options": {

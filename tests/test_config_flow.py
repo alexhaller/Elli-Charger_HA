@@ -104,6 +104,43 @@ async def test_reauth_stores_the_new_refresh_token(
     assert config_entry.data[CONF_REFRESH_TOKEN] == ROTATED_TOKEN
 
 
+async def test_reauth_refuses_another_account(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """The tokens of a different account must not end up in this entry."""
+    config_entry.add_to_hass(hass)
+    client.exchange_callback.return_value = tokens(ROTATED_TOKEN, "someone-else")
+
+    result = await config_entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_CALLBACK_URL: CALLBACK_URL}
+    )
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_account"
+    assert config_entry.unique_id == SUBJECT
+    assert config_entry.data[CONF_REFRESH_TOKEN] == REFRESH_TOKEN
+
+
+async def test_reauth_gives_a_migrated_entry_its_account(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    """An entry migrated from version 1 has no unique ID yet and adopts one."""
+    entry = MockConfigEntry(domain=DOMAIN, title="Elli", version=2, data={})
+    entry.add_to_hass(hass)
+
+    result = await entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_CALLBACK_URL: CALLBACK_URL}
+    )
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert entry.unique_id == SUBJECT
+    assert entry.data[CONF_REFRESH_TOKEN] == REFRESH_TOKEN
+
+
 async def test_options_flow_bounds_the_interval(
     hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
 ) -> None:

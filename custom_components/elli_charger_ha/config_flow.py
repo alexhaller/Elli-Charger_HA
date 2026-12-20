@@ -121,8 +121,16 @@ class ElliConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "unknown"
             else:
                 reauth_entry = self._get_reauth_entry()
+                await self.async_set_unique_id(_account_subject(tokens.id_token))
+                if reauth_entry.unique_id is None:
+                    # Migrated from version 1, which had no unique ID: the
+                    # entry adopts the account that signed in.
+                    self._abort_if_unique_id_configured()
+                else:
+                    self._abort_if_unique_id_mismatch(reason="wrong_account")
                 return self.async_update_reload_and_abort(
                     reauth_entry,
+                    unique_id=self.unique_id,
                     data={
                         **reauth_entry.data,
                         CONF_REFRESH_TOKEN: tokens.refresh_token,

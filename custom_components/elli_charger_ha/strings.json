@@ -24,7 +24,8 @@
     },
     "abort": {
       "already_configured": "This Elli account is already configured",
-      "reauth_successful": "Re-authentication was successful"
+      "reauth_successful": "Re-authentication was successful",
+      "wrong_account": "The sign-in was for a different Elli account than the one this entry belongs to. Start again and sign in with the original account."
     }
   },
   "options": {
