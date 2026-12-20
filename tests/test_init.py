@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from elli_client import ReauthenticationRequired
-from elli_client.models import Station
+from elli_client.models import RFIDCard, Station
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
@@ -111,6 +111,48 @@ async def test_setup_creates_entities(
     assert _state(hass, "sensor", f"{CARD_ID}_rfid_card") == "active"
     assert _state(hass, "binary_sensor", f"{STATION_ID}_charging") == STATE_ON
     assert _state(hass, "binary_sensor", f"{STATION_ID}_connected") == STATE_ON
+
+
+async def test_later_stations_and_cards_get_entities(
+    hass: HomeAssistant,
+    client: MagicMock,
+    config_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A station or card that a later poll reports first needs no reload."""
+    await _setup(hass, config_entry)
+    coordinator = config_entry.runtime_data
+    registry = er.async_get(hass)
+    before = len(er.async_entries_for_config_entry(registry, config_entry.entry_id))
+    assert before == len(SENSORS) + len(BINARY_SENSORS) + 1
+
+    client.get_stations.return_value = [
+        *client.get_stations.return_value,
+        Station(id="station-2", name="Carport", serial_number="SN456"),
+    ]
+    client.get_rfid_cards.return_value = [
+        *client.get_rfid_cards.return_value,
+        RFIDCard(id="card-2", number="ELLI-0002", status="blocked"),
+    ]
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert _state(hass, "sensor", "station-2_serial_number") == "SN456"
+    assert _state(hass, "sensor", "station-2_last_session") == "idle"
+    assert _state(hass, "binary_sensor", "station-2_connected") == STATE_OFF
+    assert _state(hass, "sensor", "card-2_rfid_card") == "blocked"
+    assert _state(hass, "sensor", f"{STATION_ID}_serial_number") == "SN123"
+    after = len(er.async_entries_for_config_entry(registry, config_entry.entry_id))
+    assert after == 2 * (len(SENSORS) + len(BINARY_SENSORS)) + 2
+
+    # Further polls with the same account must not add anything again
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert "does not generate unique IDs" not in caplog.text
+    assert (
+        len(er.async_entries_for_config_entry(registry, config_entry.entry_id)) == after
+    )
 
 
 def test_every_description_has_an_expected_state() -> None:

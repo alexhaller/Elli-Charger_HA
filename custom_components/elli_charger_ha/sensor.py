@@ -15,7 +15,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
@@ -218,17 +218,39 @@ async def async_setup_entry(
 ) -> None:
     """Set up Elli Charger sensors based on a config entry."""
     coordinator = entry.runtime_data
+    known_stations: set[str] = set()
+    known_cards: set[str] = set()
 
-    entities: list[SensorEntity] = [
-        ElliSensor(coordinator, station.id, description)
-        for station in coordinator.data.stations
-        for description in SENSORS
-    ]
-    entities.extend(
-        ElliRFIDCardSensor(coordinator, card.id) for card in coordinator.data.rfid_cards
-    )
+    @callback
+    def add_new_entities() -> None:
+        """Add the sensors of stations and cards this poll reported first."""
+        new_stations = [
+            station.id
+            for station in coordinator.data.stations
+            if station.id not in known_stations
+        ]
+        new_cards = [
+            card.id
+            for card in coordinator.data.rfid_cards
+            if card.id not in known_cards
+        ]
+        if not new_stations and not new_cards:
+            return
+        known_stations.update(new_stations)
+        known_cards.update(new_cards)
 
-    async_add_entities(entities)
+        entities: list[SensorEntity] = [
+            ElliSensor(coordinator, station_id, description)
+            for station_id in new_stations
+            for description in SENSORS
+        ]
+        entities.extend(
+            ElliRFIDCardSensor(coordinator, card_id) for card_id in new_cards
+        )
+        async_add_entities(entities)
+
+    add_new_entities()
+    entry.async_on_unload(coordinator.async_add_listener(add_new_entities))
 
 
 class ElliSensor(ElliBaseEntity, SensorEntity):

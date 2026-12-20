@@ -12,7 +12,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import ElliBaseEntity, ElliConfigEntry, ElliDataUpdateCoordinator
@@ -72,12 +72,27 @@ async def async_setup_entry(
 ) -> None:
     """Set up Elli Charger binary sensors based on a config entry."""
     coordinator = entry.runtime_data
+    known_stations: set[str] = set()
 
-    async_add_entities(
-        ElliBinarySensor(coordinator, station.id, description)
-        for station in coordinator.data.stations
-        for description in BINARY_SENSORS
-    )
+    @callback
+    def add_new_entities() -> None:
+        """Add the binary sensors of stations this poll reported first."""
+        new_stations = [
+            station.id
+            for station in coordinator.data.stations
+            if station.id not in known_stations
+        ]
+        if not new_stations:
+            return
+        known_stations.update(new_stations)
+        async_add_entities(
+            ElliBinarySensor(coordinator, station_id, description)
+            for station_id in new_stations
+            for description in BINARY_SENSORS
+        )
+
+    add_new_entities()
+    entry.async_on_unload(coordinator.async_add_listener(add_new_entities))
 
 
 class ElliBinarySensor(ElliBaseEntity, BinarySensorEntity):
