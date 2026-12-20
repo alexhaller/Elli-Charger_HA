@@ -31,9 +31,17 @@ from custom_components.elli_charger_ha.const import (
 from custom_components.elli_charger_ha.sensor import (
     SENSORS,
     ElliSensorEntityDescription,
+    _last_session_state,
 )
 
-from .conftest import CARD_ID, REFRESH_TOKEN, ROTATED_TOKEN, STATION_ID, tokens
+from .conftest import (
+    CARD_ID,
+    REFRESH_TOKEN,
+    ROTATED_TOKEN,
+    STATION_ID,
+    session,
+    tokens,
+)
 
 SERVICE = "download_charging_records"
 
@@ -189,6 +197,15 @@ async def test_entities_follow_the_session(
     assert _state(hass, "sensor", f"{STATION_ID}_session_rfid") == STATE_UNKNOWN
     assert _state(hass, "binary_sensor", f"{STATION_ID}_charging") == STATE_OFF
     assert _state(hass, "binary_sensor", f"{STATION_ID}_connected") == STATE_OFF
+
+
+def test_last_session_without_a_state_has_no_value() -> None:
+    """No state is None, not a made-up text that mimics the reserved "unknown"."""
+    stateless = session(charging_state=None, lifecycle_state=None)
+
+    assert _last_session_state(None, stateless) is None
+    assert _last_session_state(None, session(charging_state=None)) == "active"
+    assert _last_session_state(None, None) == "idle"
 
 
 async def test_missing_serial_number_is_unknown(

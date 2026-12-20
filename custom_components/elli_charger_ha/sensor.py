@@ -43,15 +43,14 @@ class ElliSensorEntityDescription(SensorEntityDescription):
 
 def _last_session_state(
     station: Station | None, session: ChargingSession | None
-) -> str:
-    """Return the charging state of the latest session."""
+) -> str | None:
+    """Return the charging state of the latest session.
+
+    "idle" without a session; None when a session reports neither state.
+    """
     if not session:
         return "idle"
-    if session.charging_state:
-        return session.charging_state
-    if session.lifecycle_state:
-        return session.lifecycle_state
-    return "unknown"
+    return session.charging_state or session.lifecycle_state or None
 
 
 def _last_session_attributes(session: ChargingSession | None) -> dict[str, Any]:
