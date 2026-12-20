@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import monotonic
 from typing import Any, override
@@ -94,6 +94,15 @@ def _is_auth_error(err: BaseException) -> bool:
         return False
     message = str(err)
     return "Not authenticated" in message or ": 401 " in message
+
+
+def _session_start_time(session: ChargingSession) -> datetime:
+    """Return when a session started, as a comparable timezone-aware datetime."""
+    try:
+        start = datetime.fromisoformat(session.start_date_time)
+    except ValueError:
+        return datetime.min.replace(tzinfo=UTC)
+    return start if start.tzinfo else start.replace(tzinfo=UTC)
 
 
 def _checked_pdf_path(hass: HomeAssistant, raw_path: str) -> Path:
@@ -409,9 +418,19 @@ class ElliBaseEntity(CoordinatorEntity[ElliDataUpdateCoordinator]):
         return next((s for s in stations if s.id == self._station_id), None)
 
     def _get_latest_session(self) -> ChargingSession | None:
-        """Return the latest session for this station."""
-        sessions = self.coordinator.data.sessions
-        return next((s for s in sessions if s.station_id == self._station_id), None)
+        """Return the session of this station that started last.
+
+        The API lists active and completed sessions and documents no order.
+        """
+        return max(
+            (
+                session
+                for session in self.coordinator.data.sessions
+                if session.station_id == self._station_id
+            ),
+            key=_session_start_time,
+            default=None,
+        )
 
     @override
     @property

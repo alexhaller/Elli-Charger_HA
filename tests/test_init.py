@@ -204,6 +204,40 @@ async def test_entities_follow_the_session(
     assert _state(hass, "binary_sensor", f"{STATION_ID}_connected") == STATE_OFF
 
 
+async def test_latest_session_is_chosen_by_start_time(
+    hass: HomeAssistant, client: MagicMock, config_entry: MockConfigEntry
+) -> None:
+    """The API promises no order, so the newest session need not come first."""
+    client.get_charging_sessions.return_value = [
+        session(
+            id="older",
+            start_date_time="2026-11-06T08:00:00Z",
+            lifecycle_state="completed",
+            charging_state="completed",
+        ),
+        session(id="other", station_id="station-2"),
+        session(id="newest", start_date_time="2026-11-07T10:00:00+00:00"),
+        session(
+            id="old",
+            start_date_time="2026-11-05T23:30:00+02:00",
+            lifecycle_state="completed",
+            charging_state="completed",
+        ),
+    ]
+
+    await _setup(hass, config_entry)
+
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{STATION_ID}_last_session"
+    )
+    assert entity_id is not None
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "charging"
+    assert state.attributes["session_id"] == "newest"
+    assert _state(hass, "binary_sensor", f"{STATION_ID}_connected") == STATE_ON
+
+
 def test_last_session_without_a_state_has_no_value() -> None:
     """No state is None, not a made-up text that mimics the reserved "unknown"."""
     stateless = session(charging_state=None, lifecycle_state=None)
