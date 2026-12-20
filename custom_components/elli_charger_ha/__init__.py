@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -23,6 +23,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
+    HomeAssistantError,
     ServiceValidationError,
 )
 from homeassistant.helpers import config_validation as cv
@@ -141,8 +142,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             hass,
             call.data.get("output_path") or hass.config.path(_DEFAULT_PDF_NAME),
         )
-        pdf_bytes: bytes = await hass.async_add_executor_job(
-            coordinator.client.get_charging_records_pdf,
+        pdf_bytes = await coordinator.async_download_charging_records(
             station_id,
             call.data["rfid_card_id"],
             call.data["created_at_after"],
@@ -262,19 +262,55 @@ class ElliDataUpdateCoordinator(DataUpdateCoordinator[ElliData]):
     async def _async_update_data(self) -> ElliData:
         """Fetch data from API endpoint."""
         try:
-            return await self._fetch_data()
+            return await self._with_auth_retry(self._fetch_data)
+        except (ConfigEntryAuthFailed, UpdateFailed):
+            raise
+        except Exception as err:
+            raise UpdateFailed(f"Error communicating with API: {err}") from err
+
+    async def async_download_charging_records(
+        self,
+        station_id: str,
+        rfid_card_id: str,
+        created_at_after: str,
+        created_at_before: str,
+        pdf_timezone: str,
+    ) -> bytes:
+        """Return the charging records of a station as a PDF."""
+        try:
+            pdf: bytes = await self._with_auth_retry(
+                lambda: self._timed(
+                    "get_charging_records_pdf",
+                    self.client.get_charging_records_pdf,
+                    station_id,
+                    rfid_card_id,
+                    created_at_after,
+                    created_at_before,
+                    pdf_timezone,
+                )
+            )
+        except Exception as err:
+            raise HomeAssistantError(
+                f"Could not download the charging records: {err}"
+            ) from err
+        return pdf
+
+    async def _with_auth_retry[T](self, call: Callable[[], Awaitable[T]]) -> T:
+        """Run API calls, renewing the access token once if it is rejected.
+
+        The one place that decides about a retry: only _is_auth_error() leads
+        to a token refresh and a second attempt. Every other failure, and a
+        failure of the second attempt, is raised unchanged.
+        """
+        try:
+            return await call()
         except Exception as err:
             if not _is_auth_error(err):
-                raise UpdateFailed(f"Error communicating with API: {err}") from err
+                raise
             _LOGGER.debug("Access token rejected, renewing it: %s", err)
 
         await self.async_authenticate()
-        try:
-            return await self._fetch_data()
-        except Exception as retry_err:
-            raise UpdateFailed(
-                f"Error communicating with API: {retry_err}"
-            ) from retry_err
+        return await call()
 
     async def _timed(self, label: str, func: Callable[..., Any], *args: Any) -> Any:
         """Run a blocking client call in the executor and log how long it took."""

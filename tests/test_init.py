@@ -14,7 +14,11 @@ from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNKNOWN
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
@@ -580,6 +584,60 @@ async def test_service_without_a_loaded_account(
         await hass.services.async_call(
             DOMAIN, SERVICE, _download(str(tmp_path / "records.pdf")), blocking=True
         )
+
+
+async def test_service_renews_a_rejected_access_token(
+    hass: HomeAssistant,
+    client: MagicMock,
+    config_entry: MockConfigEntry,
+    tmp_path: Path,
+) -> None:
+    """An expired access token is renewed once, like in the coordinator's poll."""
+    await _setup(hass, config_entry)
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    output = tmp_path / "records.pdf"
+    client.get_charging_records_pdf.side_effect = [
+        ValueError("Failed to get charging records PDF: 401 - Unauthorized"),
+        b"%PDF-1.7",
+    ]
+
+    await hass.services.async_call(
+        DOMAIN, SERVICE, _download(str(output)), blocking=True
+    )
+
+    assert output.read_bytes() == b"%PDF-1.7"
+    assert client.refresh.call_count == 2
+    assert client.get_charging_records_pdf.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ValueError("Failed to get charging records PDF: 500 - Internal Server Error"),
+        TimeoutError("timed out"),
+    ],
+)
+async def test_service_reports_a_failed_download(
+    hass: HomeAssistant,
+    client: MagicMock,
+    config_entry: MockConfigEntry,
+    tmp_path: Path,
+    error: Exception,
+) -> None:
+    """Other failures are not retried and reach the caller as a service error."""
+    await _setup(hass, config_entry)
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    output = tmp_path / "records.pdf"
+    client.get_charging_records_pdf.side_effect = error
+
+    with pytest.raises(HomeAssistantError, match="Could not download"):
+        await hass.services.async_call(
+            DOMAIN, SERVICE, _download(str(output)), blocking=True
+        )
+
+    assert not output.exists()
+    assert client.refresh.call_count == 1
+    assert client.get_charging_records_pdf.call_count == 1
 
 
 async def test_diagnostics_hide_token_and_identifiers(

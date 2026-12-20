@@ -38,8 +38,9 @@ Key files:
   listener: it would fire on every token rotation and reload the integration in a loop,
   and `OptionsFlowWithReload` (which reloads when the scan interval changes) raises
   `ValueError` if the entry has one.
-- **Only re-authenticate on auth errors.** `_async_update_data` renews the token and
-  repeats the fetch only when `_is_auth_error()` says so (`AuthenticationError`, or a
+- **Only re-authenticate on auth errors.** `_with_auth_retry` — the one retry path, shared
+  by `_async_update_data` and the PDF download of the service — renews the token and
+  repeats the call only when `_is_auth_error()` says so (`AuthenticationError`, or a
   `ValueError` reading "Not authenticated" / ": 401 "). Never on timeouts: the Elli
   `/stations` endpoint has been observed hanging for the full 30 s client timeout, and
   retrying the whole round doubled every poll to 60 s **and** burned a refresh token
