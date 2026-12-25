@@ -14,6 +14,37 @@ Key files:
 - `const.py` — DOMAIN, CONF_REFRESH_TOKEN, CONF_CALLBACK_URL, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
 - Platforms: `sensor.py`, `binary_sensor.py`
 
+## Development rules
+
+This file is self-contained: everything that applies to this repository is stated here.
+
+**Checks.** Run them after every change and fix every finding before the change counts as done. Fix the cause; `# noqa`, `# type: ignore` and warning filters are the last resort.
+
+```bash
+ruff check .
+ruff format --check .        # `ruff format .` fixes it
+mypy custom_components/
+pip-audit -r <file with the requirements from manifest.json>
+pytest tests -q -p no:respx -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function
+```
+
+- `.github/workflows/validate.yml` is the reference for these commands and for the pinned `ruff` and `mypy` versions; bump those deliberately. Install `elli-client` and `homeassistant` next to the tools, so that mypy sees the real types.
+- pytest needs `requirements.test.txt` and does not run on Windows (`fcntl`); there, CI is the place where tests are verified. `hassfest` and the HACS check run in CI only.
+- **Requirements** in `manifest.json`: before a release, check for newer versions and read their changelog. A major bump and the code migration it needs belong in the same commit. Never list a package that Home Assistant core itself installs (e.g. `aiohttp`): a second pin can break the system.
+
+**Commits and releases.** Commit messages follow Conventional Commits. A push to `main` runs semantic-release: `feat` → minor, `fix` / `perf` / `revert` → patch, a breaking change → major; `docs`, `chore`, `refactor`, `style`, `test`, `build` and `ci` release nothing. Never edit `version` in `manifest.json` or `CHANGELOG.md` by hand.
+
+**Home Assistant conventions.**
+
+- Python 3.14+, minimum HA Core 2026.9.0 (`hacs.json`). Build schemas with `probatio`, never `voluptuous`: HA replaced it in 2026.9.
+- No blocking I/O in async methods or at module top level; keep `"import_executor": true` in `manifest.json`.
+- Per-entry state lives in `entry.runtime_data`, not in `hass.data[DOMAIN]`. Change a config entry only through `hass.config_entries.async_update_entry()`.
+- Platform entities read from the coordinator, and all device or API access goes through the client class. Declare `PARALLEL_UPDATES` in every platform module: `0` if it only reads, `1` if it writes.
+- Entity unique IDs are stored in every user's registry: never change their format without a migration.
+- Entity names and icons live in `strings.json` / `translations/*.json` and `icons.json` by `translation_key`, not in the code (exception: `_attr_name = None` for the entity that carries the device name).
+- `strings.json` and `translations/en.json` must be identical; `translations/de.json` has the same keys.
+- Services that change credentials or network settings, reset the device, send raw commands or write files are registered with `async_register_admin_service`. Never log tokens, PINs, passwords or raw config entry data.
+
 ## Project-specific notes
 
 - **Domain**: `elli_charger_ha`; pip-audit packages: `elli-client==1.5.0`
@@ -51,5 +82,4 @@ Key files:
   converted into a refresh token; `async_migrate_entry` clears the data and setup raises
   `ConfigEntryAuthFailed`, which sends the user through the browser flow once.
 - **Unique IDs**: entity unique IDs are rooted on `station.id` (cloud stable identifier), e.g. `f"{station_id}_session_energy"`. RFID cards use `f"{card_id}_rfid_card"`. Do not include entry_id.
-- **Translations**: `strings.json` and `translations/en.json` must be identical; `translations/de.json` is also maintained
 - **Scan interval**: user-configurable via options flow (1–60 min); no fixed module-level `SCAN_INTERVAL`
