@@ -10,7 +10,6 @@ API documentation: https://github.com/mawiak/elli-client/blob/main/docs/api.md
 
 - Real-time charging session monitoring
 - Current charging power (Watts) and session energy (kWh)
-- Lifetime accumulated energy per wallbox
 - Session start timestamp
 - Firmware version (diagnostic)
 - Binary sensors for charging state and cable connection
@@ -29,11 +28,17 @@ Each configured wallbox exposes the following entities under a **Elli Wallbox** 
 | Last Session | Sensor | Current/last session charging state |
 | Session Energy | Sensor | Energy delivered in the current/last session (kWh) |
 | Session Power | Sensor | Current charging power (W) |
-| Accumulated Energy | Sensor | Lifetime energy delivered by this wallbox (kWh) |
 | Session Start | Sensor | Start timestamp of the current/last session |
 | Firmware | Sensor (diagnostic) | Installed firmware version |
 | Charging | Binary sensor | `On` when the wallbox is actively charging |
 | Connected | Binary sensor | `On` when a car is connected (charging or idle) |
+
+**Energy dashboard:** Select **Session Energy** for the wallbox. It reports kWh for the
+current or most recent charging session. Home Assistant uses its `total_increasing`
+state class to accumulate observed increases across meter resets. Sessions missed
+while Home Assistant is offline are not backfilled. The Elli accumulated-charging
+endpoint has been observed to reset between sessions, so the integration does not
+expose it as a lifetime meter.
 
 Each RFID card linked to the account is exposed under an **Elli Account** device:
 
