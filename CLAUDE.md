@@ -35,7 +35,7 @@ pytest tests -q -p no:respx -o asyncio_mode=auto -o asyncio_default_fixture_loop
 - pytest needs `requirements.test.txt` and does not run on Windows (`fcntl`); there, CI is the place where tests are verified. `hassfest` and the HACS check run in CI only.
 - **Requirements** in `manifest.json`: before a release, check for newer versions and read their changelog. A major bump and the code migration it needs belong in the same commit. Never list a package that Home Assistant core itself installs (e.g. `aiohttp`): a second pin can break the system.
 
-**Commits and releases.** Commit messages follow Conventional Commits. A push to `main` runs semantic-release: `feat` → minor, `fix` / `perf` / `revert` → patch, a breaking change → major; `docs`, `chore`, `refactor`, `style`, `test`, `build` and `ci` release nothing. Never edit `version` in `manifest.json` or `CHANGELOG.md` by hand.
+**Commits and releases.** Commit messages follow Conventional Commits. Release Please prepares a release PR with the changelog and manifest version. Merge it after the required checks pass to publish its `v` tag and GitHub release. Versioning follows Conventional Commits: `feat` → minor, `fix` / `perf` / `revert` → patch, a breaking change → major; `docs`, `chore`, `refactor`, `style`, `test`, `build` and `ci` release nothing. Never edit `version` in `manifest.json` or `CHANGELOG.md` by hand.
 
 **Home Assistant conventions.**
 
